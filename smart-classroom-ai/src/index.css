@@ -1,0 +1,88 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ── GPU compositing & scrolling performance ── */
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html {
+  /* Enable momentum scrolling on Electron / WebKit */
+  -webkit-overflow-scrolling: touch;
+  scroll-behavior: smooth;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overscroll-behavior: none;   /* prevent scroll chaining lag */
+}
+
+body {
+  background: #f4f7fb;
+  font-family: Arial, sans-serif;
+  /* Promote body to its own compositing layer */
+  transform: translateZ(0);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+#root {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ── Smooth scrollable areas ── */
+.overflow-y-auto,
+.overflow-auto,
+[class*="overflow-y-"] {
+  -webkit-overflow-scrolling: touch;
+  scroll-behavior: smooth;
+  /* Hint browser that this region scrolls independently */
+  contain: layout style;
+}
+
+/* ── Emotion bar GPU acceleration ── */
+/* The bars use inline style width transitions — promote them */
+.emotion-bar-fill {
+  will-change: width;
+  transform: translateZ(0);
+}
+
+/* ── Video + canvas overlay ── */
+video {
+  /* Keep video decoding on its own layer */
+  transform: translateZ(0);
+  will-change: contents;
+  backface-visibility: hidden;
+  /* Request highest-quality scaling from the browser */
+  image-rendering: high-quality;
+  -webkit-image-rendering: -webkit-optimize-contrast;
+}
+
+canvas {
+  transform: translateZ(0);
+  backface-visibility: hidden;
+}
+
+/* ── Pulse animations ── */
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0.5; }
+}
+
+.animate-pulse {
+  animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+/* ── Tailwind transition helpers extended ── */
+.transition-width {
+  transition-property: width;
+  transition-timing-function: ease-in-out;
+  transition-duration: 700ms;
+}

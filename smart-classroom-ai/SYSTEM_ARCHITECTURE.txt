@@ -1,0 +1,331 @@
+#!/usr/bin/env bash
+# SYSTEM ARCHITECTURE DIAGRAM
+# Session Tracking & Report Generation
+
+# ============================================================================
+# COMPONENT OVERVIEW
+# ============================================================================
+
+# ┌───────────────────────────────────────────────────────────────────────┐
+# │                      APP.JSX (Main Component)                        │
+# │                                                                       │
+# │  ┌──────────────────────┐          ┌───────────────────────────┐    │
+# │  │  Monitoring State    │          │  Session State            │    │
+# │  ├──────────────────────┤          ├───────────────────────────┤    │
+# │  │ - cameraOn          │          │ - monitoringActive       │    │
+# │  │ - focusCount        │          │ - reportReady            │    │
+# │  │ - engagementScore   │          │ - sessionSummary         │    │
+# │  │ - emotionHistory    │          │                           │    │
+# │  └────────┬─────────────┘          └───────────┬───────────────┘    │
+# │           │                                    │                    │
+# │  ┌────────▼──────────────────────────────────▼───────────────┐     │
+# │  │              SessionTrackerRef (useRef)                   │     │
+# │  │  • Monitors: startSession()                              │     │
+# │  │  • Monitors: endSession()                                │     │
+# │  │  • Provides: isSessionActive()                           │     │
+# │  │  • Provides: shouldAllowJsonDownload()                   │     │
+# │  └────────┬───────────────────────────────────────────────┬──┘     │
+# │           │                                               │         │
+# │  ┌────────▼───────────────────┐      ┌──────────────────▼─────┐   │
+# │  │  SessionReportManagerRef   │      │  Export Functions      │   │
+# │  │  • generateSessionReport() │      │  • exportSessionJson() │   │
+# │  │  • downloadReport()        │      │  • exportBehaviors()   │   │
+# │  │  • exportSessionData()     │      │  • exportCsv()         │   │
+# │  └────────┬───────────────────┘      └──────────────────┬─────┘   │
+# │           │                                               │         │
+# │           └───────────────────────────────────────────────┘         │
+# │                                                                     │
+# └─────────────────────────────────────────────────────────────────────┘
+#                                       ▲
+#                                       │
+#       ┌───────────────────────────────┼───────────────────────────────┐
+#       │                               │                               │
+#       ▼                               ▼                               ▼
+# ┌──────────────┐            ┌──────────────┐              ┌──────────────┐
+# │ SessionTracker.js        │ SessionReportManager.js     │ReportGenerator.js│
+# ├──────────────┤            ├──────────────┤              ├──────────────┤
+# │ • startSession()         │ • generateSessionReport()    │ • drawHeader()  │
+# │ • endSession()          │ • downloadReport()            │ • drawSummary() │
+# │ • updateSessionData()   │ • exportSessionData()         │ • drawMetrics() │
+# │ • isSessionActive()     │ • getSessionSummary()         │ • formatDate()  │
+# │ • getReportMetrics()    │ • isReportReady()             │ • colors{}      │
+# │ • formatDuration()      │                               │ • margins...    │
+# └──────────────┘            └──────────────┘              └──────────────┘
+#        │                            │                             │
+#        └────────────────────────────┴─────────────────────────────┘
+#                                     │
+#                                     ▼
+#                            ┌──────────────────────┐
+#                            │   jsPDF Library      │
+#                            ├──────────────────────┤
+#                            │ • PDF generation     │
+#                            │ • Page layout        │
+#                            │ • Document output    │
+#                            └──────────────────────┘
+
+# ============================================================================
+# DATA FLOW DIAGRAM
+# ============================================================================
+
+# START ──▶ INITIALIZE ──▶ MONITORING ──▶ TRACK METRICS ──▶ STOP
+#  │        SessionTracker    Active        Updated Every   EndSession
+#  │        startSession()      🔴          3 Seconds       Called
+#  │                                                           │
+#  │                                                           ▼
+#  │                                              ReportManager
+#  │                                              .generateSessionReport()
+#  │                                                           │
+#  │                                              ┌────────────▼─────────┐
+#  │                                              │                      │
+#  │                                              ▼                      ▼
+#  │                                    ReportGenerator         Download
+#  │                                    .generateReport()       PDF File
+#  │                                                    │
+#  │                                                    ▼
+#  │                                         Auto-Download
+#  │                                        (User's Downloads)
+#  │                                                    │
+#  │                                                    ▼
+#  │                                        ✅ REPORT READY
+#  │                                        
+#  └─────────────────────────────────────────────────────▶ AVAILABLE AFTER
+#                                                        • Download PDF
+#                                                        • Export JSON
+#                                                        • Export Both
+
+# ============================================================================
+# STATE DIAGRAM
+# ============================================================================
+
+#                    ┌─────────────────────────────────────┐
+#                    │                                     │
+#                    ▼                                     │
+#            ┌──────────────────┐                         │
+#            │  IDLE / READY    │                         │
+#            │  (No monitoring) │                         │
+#            └────────┬─────────┘                         │
+#                     │                                   │
+#        User clicks  │                                   │
+#        "Start"      │                                   │
+#                     ▼                                   │
+#            ┌──────────────────┐                         │
+#            │   MONITORING     │                         │
+#            │   ACTIVE 🔴      │                         │
+#            └────────┬─────────┘                         │
+#                     │                                   │
+#  • JSON Downloads: BLOCKED ❌                           │
+#  • Metrics: Collecting                                 │
+#  • Report: Not ready yet                               │
+#                     │                                   │
+#        User clicks  │                                   │
+#        "Stop"       │                                   │
+#                     ▼                                   │
+#            ┌──────────────────┐                         │
+#            │ REPORT GENERATED │                         │
+#            │   ✅ READY       │                         │
+#            └────────┬─────────┘                         │
+#                     │                                   │
+#  • PDF auto-downloaded                                 │
+#  • JSON Downloads: ALLOWED ✅                           │
+#  • Can export data                                     │
+#  • Can download again                                  │
+#                     │                                   │
+#                     │ User clicks "Start" for new session
+#                     │                                   │
+#                     └───────────────────────────────────┘
+
+# ============================================================================
+# JSON DOWNLOAD PROTECTION FLOW
+# ============================================================================
+
+# User clicks "Export JSON"
+#        │
+#        ▼
+# ┌──────────────────────────────────┐
+# │ Check isSessionActive()          │
+# │ (via SessionTracker)             │
+# └────┬──────────────────────────┬──┘
+#      │                          │
+#      │ YES (monitoring)         │ NO (idle)
+#      │                          │
+#      ▼                          ▼
+# ┌──────────────┐          ┌──────────────────┐
+# │ Alert user   │          │ Proceed with     │
+# │ "Blocked"    │          │ export           │
+# │              │          │ JSON downloaded  │
+# │ Return ❌    │          │                  │
+# │              │          │ Return ✅        │
+# └──────────────┘          └──────────────────┘
+
+# ============================================================================
+# REPORT GENERATION FLOW
+# ============================================================================
+
+#                  Monitoring Stops
+#                       │
+#                       ▼
+#        ┌─────────────────────────────┐
+#        │ SessionTracker.endSession() │
+#        │ Collects final metrics      │
+#        └──────────┬──────────────────┘
+#                   │
+#                   ▼
+#        ┌─────────────────────────────┐
+#        │ SessionReportManager        │
+#        │ .generateSessionReport()    │
+#        └──────────┬──────────────────┘
+#                   │
+#                   ▼
+#        ┌─────────────────────────────────────┐
+#        │ ReportGenerator.generateReport()    │
+#        ├─────────────────────────────────────┤
+#        │ 1. drawHeader()                     │
+#        │    ├─ Title + Version               │
+#        │    ├─ Report ID                     │
+#        │    └─ Generation Date               │
+#        │                                     │
+#        │ 2. drawExecutiveSummary()          │
+#        │    ├─ Session Duration             │
+#        │    ├─ Session Date                 │
+#        │    └─ Engagement Score             │
+#        │                                     │
+#        │ 3. drawPerformanceNarrative()      │
+#        │    └─ Analysis text box            │
+#        │                                     │
+#        │ 4. drawMonitoringMetrics()         │
+#        │    ├─ Focus Events                 │
+#        │    ├─ Sleep Events                 │
+#        │    ├─ Multiple Persons             │
+#        │    ├─ Stress Detected              │
+#        │    ├─ Confusion Detected           │
+#        │    └─ Frustration Detected         │
+#        │                                     │
+#        │ 5. drawFooter()                    │
+#        │    ├─ Copyright                    │
+#        │    └─ Page numbering               │
+#        └──────────┬──────────────────────────┘
+#                   │
+#                   ▼
+#        ┌─────────────────────────────┐
+#        │ PDF Document Generated      │
+#        │ (jsPDF object)              │
+#        └──────────┬──────────────────┘
+#                   │
+#                   ▼
+#        ┌─────────────────────────────┐
+#        │ Auto-Download to User       │
+#        │ filename:                   │
+#        │ classroom-report-           │
+#        │ 2026-05-30.pdf              │
+#        └─────────────────────────────┘
+
+# ============================================================================
+# FILE STRUCTURE
+# ============================================================================
+
+# smart-classroom-ai/
+# ├── src/
+# │   ├── services/
+# │   │   ├── SessionTracker.js ......................... NEW ✅
+# │   │   │   └─ Tracks session state during monitoring
+# │   │   │
+# │   │   ├── SessionReportManager.js .................. NEW ✅
+# │   │   │   └─ Manages report generation & export
+# │   │   │
+# │   │   ├── ReportGenerator.js ........................ ENHANCED ✅
+# │   │   │   └─ Core PDF generation logic
+# │   │   │
+# │   │   ├── ReportExporter.js ......................... CREATED ✅
+# │   │   │   └─ High-level export API
+# │   │   │
+# │   │   └── (other services...)
+# │   │
+# │   ├── components/
+# │   │   ├── ReportGenerator.jsx ....................... CREATED ✅
+# │   │   │   └─ React UI components for reports
+# │   │   │
+# │   │   └── (other components...)
+# │   │
+# │   └── App.jsx ....................................... MODIFY
+# │       └─ Integration point for everything
+# │
+# ├── REPORT_GENERATOR_README.md ........................ NEW ✅
+# │   └─ API reference & usage examples
+# │
+# ├── SESSION_TRACKING_README.md ........................ NEW ✅
+# │   └─ Workflow & features documentation
+# │
+# ├── INTEGRATION_SESSION_TRACKING.md .................. NEW ✅
+# │   └─ Step-by-step integration guide
+# │
+# ├── QUICK_INTEGRATION_EXAMPLE.js ..................... NEW ✅
+# │   └─ Copy-paste ready code snippets
+# │
+# └── IMPLEMENTATION_SUMMARY.md ......................... NEW ✅
+#     └─ This implementation overview
+
+# ============================================================================
+# CLASS RELATIONSHIPS
+# ============================================================================
+
+#     ┌─────────────────────────────────────────────────────┐
+#     │  SessionTracker                                     │
+#     ├─────────────────────────────────────────────────────┤
+#     │ Properties:                                         │
+#     │ - isMonitoring                                      │
+#     │ - currentSessionId                                  │
+#     │ - currentSessionData                                │
+#     │ - sessionMetadata                                   │
+#     │                                                     │
+#     │ Methods:                                            │
+#     │ + startSession(): string                            │
+#     │ + endSession(): object                              │
+#     │ + isSessionActive(): boolean                        │
+#     │ + updateSessionData(metrics): void                  │
+#     │ + shouldAllowJsonDownload(): boolean                │
+#     │ + getSessionMetadata(): object                      │
+#     │ + getReportMetrics(): array                         │
+#     └──────────────┬──────────────────────────────────────┘
+#                    │ uses
+#                    │
+#                    ▼
+#     ┌─────────────────────────────────────────────────────┐
+#     │  SessionReportManager                               │
+#     ├─────────────────────────────────────────────────────┤
+#     │ Properties:                                         │
+#     │ - sessionTracker                                    │
+#     │ - reportGenerator                                   │
+#     │ - lastGeneratedReport                               │
+#     │                                                     │
+#     │ Methods:                                            │
+#     │ + generateSessionReport(): PDF                      │
+#     │ + downloadReport(filename): boolean                 │
+#     │ + exportSessionData(format): boolean                │
+#     │ + getSessionSummary(): object                       │
+#     │ + isReportReady(): boolean                          │
+#     └──────────────┬──────────────────────────────────────┘
+#                    │ uses
+#                    │
+#                    ▼
+#     ┌─────────────────────────────────────────────────────┐
+#     │  ReportGenerator                                    │
+#     ├─────────────────────────────────────────────────────┤
+#     │ Properties:                                         │
+#     │ - doc (jsPDF)                                       │
+#     │ - yPosition                                         │
+#     │ - colors{}                                          │
+#     │ - margins                                           │
+#     │                                                     │
+#     │ Methods:                                            │
+#     │ + generateReport(): jsPDF                           │
+#     │ + drawHeader(): void                                │
+#     │ + drawExecutiveSummary(): void                      │
+#     │ + drawMonitoringMetrics(): void                     │
+#     │ + downloadReport(): void                            │
+#     │ + getPdfBlob(): Blob                                │
+#     │ + getPdfDataUrl(): string                           │
+#     └─────────────────────────────────────────────────────┘
+
+# ============================================================================
+# END ARCHITECTURE DIAGRAM
+# ============================================================================

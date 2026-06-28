@@ -1,0 +1,42 @@
+# Node.js dependencies & builds
+node_modules/
+dist/
+dist-electron/
+out/
+smart-classroom-ai/node_modules/
+smart-classroom-ai/dist/
+smart-classroom-ai/dist-electron/
+smart-classroom-ai/out/
+
+# Python environment & caches
+.venv/
+venv/
+env/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.ipynb_checkpoints/
+smart-classroom-ai/__pycache__/
+
+# Dataset & heavy media files
+data/
+*.wav
+*.mp3
+*.mp4
+
+# OS / Editor settings
+.DS_Store
+.vscode/
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Local environment files and logs
+*.log
+.env
+.env*.local
+*.bak

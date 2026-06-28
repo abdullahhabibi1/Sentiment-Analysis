@@ -1,0 +1,59 @@
+﻿<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AI Smart Classroom</title>
+    <script>
+      // Track module loading stages
+      window.__moduleDebug = {
+        htmlLoaded: new Date(),
+        handlersInstalled: false,
+        moduleLoaded: false,
+        moduleFailed: false,
+        errorMessage: null
+      };
+      
+      // Install error handlers BEFORE module loads
+      window.addEventListener('error', (event) => {
+        console.error('[HTML-ERROR]', event.message, event.filename, event.lineno);
+        window.__moduleDebug.moduleFailed = true;
+        window.__moduleDebug.errorMessage = event.message;
+      });
+      window.addEventListener('unhandledrejection', (event) => {
+        console.error('[UNHANDLED-REJECTION]', event.reason);
+        window.__moduleDebug.moduleFailed = true;
+        window.__moduleDebug.errorMessage = String(event.reason);
+      });
+      window.__moduleDebug.handlersInstalled = true;
+      console.log('[HTML] Error handlers installed, about to load React module');
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script>
+      console.log('[BEFORE-MODULE] About to load module script');
+      window.__moduleDebug.moduleLoadStarted = new Date();
+    </script>
+    <script type="module" src="./src/main.jsx"></script>
+    <script>
+      console.log('[AFTER-MODULE] Module script loaded (may not have executed)');
+      window.__moduleDebug.moduleLoadEnded = new Date();
+    </script>
+    <script>
+      // Check after delay if module loaded and log debug info
+      setTimeout(() => {
+        console.log('[HTML-DEBUG]', JSON.stringify(window.__moduleDebug, null, 2));
+        
+        if (!window.appLogs || window.appLogs.length === 0) {
+          console.error('[HTML-DELAYED-CHECK] React module did not execute after 1.5s!');
+          console.error('[HTML-DELAYED-CHECK] window.appLogs exists:', !!window.appLogs);
+          console.error('[HTML-DELAYED-CHECK] root innerHTML:', document.getElementById('root').innerHTML);
+          console.error('[HTML-DELAYED-CHECK] Module failed:', window.__moduleDebug.moduleFailed);
+          console.error('[HTML-DELAYED-CHECK] Error:', window.__moduleDebug.errorMessage);
+        }
+      }, 1500);
+    </script>
+  </body>
+</html>
