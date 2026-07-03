@@ -1,927 +1,952 @@
-/**
- * Report Generator - Generate AI Smart Classroom reports with UI design matching reference
- * Uses jsPDF to create professional PDF reports with monitoring metrics
- */
-
 import jsPDF from 'jspdf';
 
+// ─── Design tokens ─────────────────────────────────────────────────────────
+const C = {
+  navy:      [15,  23,  42],
+  navyMid:   [30,  41,  59],
+  blue:      [37,  99,  235],
+  blueLight: [96,  165, 250],
+  green:     [16,  185, 129],
+  red:       [220, 38,  38],
+  orange:    [245, 158, 11],
+  purple:    [139, 92,  246],
+  slate:     [100, 116, 139],
+  gray:      [226, 232, 240],
+  bgLight:   [248, 250, 252],
+  bgBlue:    [239, 246, 255],
+  white:     [255, 255, 255],
+  text:      [30,  41,  59],
+  muted:     [148, 163, 184],
+};
+
+function pct(v) { return `${Number(v).toFixed(1)}%`; }
+function score(v) { return `${Number(v).toFixed(1)} / 100`; }
+
+// ─── Main class ─────────────────────────────────────────────────────────────
 export class ReportGenerator {
   constructor() {
-    this.doc = null;
-    this.yPosition = 15;
-    this.pageWidth = 210; // A4
-    this.pageHeight = 297;
-    this.margin = 15;
-    this.colors = {
-      primary: [33, 102, 198], // Blue
-      success: [34, 177, 76], // Green
-      warning: [255, 152, 0], // Orange
-      danger: [220, 38, 38], // Red
-      text: [51, 51, 51],
-      lightBg: [240, 247, 255],
-      border: [200, 200, 200],
-    };
+    this.doc  = null;
+    this.y    = 0;
+    this.W    = 210;
+    this.H    = 297;
+    this.L    = 14;
+    this.CW   = 210 - 28;
+    this._rid = null;
+    this._now = null;
   }
 
-  /**
-   * Generate report matching reference design
-   */
-  generateReport(sessionData = {}, monitoringMetrics = [], options = {}) {
-    this.doc = new jsPDF();
-    this.yPosition = this.margin;
+  generateComprehensiveReport(sessionData, metrics, eventLogger) {
+    this.doc  = new jsPDF({ unit: 'mm', format: 'a4' });
+    this._now = new Date();
+    this._rid = `RPT-${this._now.getFullYear()}${String(this._now.getMonth()+1).padStart(2,'0')}${String(this._now.getDate()).padStart(2,'0')}-${String(Math.floor(Math.random()*9000)+1000)}`;
 
-    // Default data matching reference image
-    const data = {
-      title: 'AI SMART CLASSROOM REPORT',
-      version: 'v2.0',
-      subtitle: 'Comprehensive Engagement & Behavioral Analysis',
-      reportId: options.reportId || this.generateReportId(),
-      generatedDate: options.generatedDate || new Date(),
-      sessionDuration: sessionData.duration || '12m 58s',
-      sessionDate: sessionData.date || new Date('2026-05-30'),
-      engagementScore: sessionData.engagementScore || 100.0,
-      narrative: sessionData.narrative || this.getDefaultNarrative(),
-      metrics: monitoringMetrics.length > 0 ? monitoringMetrics : this.getDefaultMetrics(),
-    };
+    this._pageCover(sessionData, metrics);
+    this.doc.addPage();
+    this.y = 14;
 
-    this.drawHeader(data);
-    this.drawExecutiveSummary(data);
-    this.drawPerformanceNarrative(data);
-    this.drawMonitoringMetrics(data);
-    this.drawFooter(data);
+    this._pageExecutiveDashboard(sessionData, metrics);
+    this._sectionEmotionAnalysis(sessionData);
+    this._sectionAttentionFocus(sessionData, metrics);
+    this._sectionBehavioralBreakdown(metrics, eventLogger);
+    this._sectionEngagementTimeline(sessionData);
+    this._sectionHeadPoseAndEye(sessionData);
+    this._sectionAssessment(sessionData, metrics);
+    this._sectionRecommendations(metrics, sessionData, eventLogger);
 
+    this._stampFooters();
     return this.doc;
   }
 
-  /**
-   * Draw header section with title and metadata
-   */
-  drawHeader(data) {
-    // Title section
-    this.doc.setFontSize(24);
-    this.doc.setTextColor(...this.colors.primary);
-    this.doc.text(data.title, this.margin, this.yPosition);
+  // ═══════════════════════════════════════════════════════════════════════════
+  // PAGE 1 — COVER
+  // ═══════════════════════════════════════════════════════════════════════════
+  _pageCover(sessionData, metrics) {
+    const d = sessionData || {};
 
-    // Version
-    this.doc.setFontSize(14);
-    this.doc.setTextColor(...this.colors.primary);
-    this.doc.text(data.version, this.margin, this.yPosition + 8);
+    // Full dark background
+    this.doc.setFillColor(...C.navy);
+    this.doc.rect(0, 0, this.W, this.H, 'F');
 
-    // Subtitle
-    this.doc.setFontSize(10);
-    this.doc.setTextColor(120, 120, 120);
-    this.doc.text(data.subtitle, this.margin, this.yPosition + 14);
+    // Blue accent bar across middle
+    this.doc.setFillColor(...C.blue);
+    this.doc.rect(0, 105, this.W, 2, 'F');
 
-    // Right side metadata
-    const rightX = this.pageWidth - this.margin - 50;
+    // ── Top half: title area ────────────────────────────────────────────────
+    // Icon block (colored square as logo placeholder)
+    this.doc.setFillColor(...C.blue);
+    this.doc.rect(this.L, 30, 12, 12, 'F');
+    this.doc.setFillColor(...C.green);
+    this.doc.rect(this.L + 14, 30, 6, 6, 'F');
+    this.doc.setFillColor(...C.orange);
+    this.doc.rect(this.L + 14, 37, 6, 5, 'F');
 
-    this.doc.setFontSize(9);
-    this.doc.setTextColor(...this.colors.text);
-    this.doc.text('REPORT ID', rightX, this.yPosition + 2);
+    // Main title
+    this.doc.setFont('helvetica', 'bold');
+    this.doc.setFontSize(28);
+    this.doc.setTextColor(...C.white);
+    this.doc.text('AI SMART CLASSROOM', this.L, 62);
 
+    this.doc.setFontSize(20);
+    this.doc.setTextColor(...C.blueLight);
+    this.doc.text('MONITOR', this.L, 74);
+
+    // Divider line
+    this.doc.setDrawColor(...C.blue);
+    this.doc.setLineWidth(0.8);
+    this.doc.line(this.L, 82, this.L + 80, 82);
+
+    this.doc.setFont('helvetica', 'normal');
     this.doc.setFontSize(11);
-    this.doc.setTextColor(...this.colors.primary);
-    this.doc.text(data.reportId, rightX, this.yPosition + 7);
+    this.doc.setTextColor(...C.muted);
+    this.doc.text('Comprehensive Engagement & Behavioral', this.L, 91);
+    this.doc.text('Analysis Report', this.L, 98);
 
-    this.doc.setFontSize(9);
-    this.doc.setTextColor(...this.colors.text);
-    this.doc.text('GENERATED ON', rightX, this.yPosition + 13);
+    // ── Bottom half: session info box ───────────────────────────────────────
+    const dur  = d.duration || 0;
+    const mins = Math.floor(dur / 60);
+    const secs = dur % 60;
+    const eng  = d.engagementScore || 0;
+    const engStatus = eng >= 75 ? 'EXCELLENT' : eng >= 55 ? 'GOOD' : eng >= 35 ? 'FAIR' : 'NEEDS ATTENTION';
+    const date = d.sessionDate || this._now;
+    const dateStr = date.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+    const timeStr = date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
 
-    this.doc.setFontSize(10);
-    this.doc.text(this.formatDate(data.generatedDate), rightX, this.yPosition + 18);
+    // White info panel
+    this.doc.setFillColor(22, 34, 60);
+    this.doc.rect(this.L, 115, this.CW, 85, 'F');
 
-    // Line separator
-    this.doc.setDrawColor(...this.colors.border);
-    this.doc.setLineWidth(0.5);
-    this.doc.line(this.margin, this.yPosition + 22, this.pageWidth - this.margin, this.yPosition + 22);
+    const infoItems = [
+      { label: 'SESSION DATE',        value: dateStr },
+      { label: 'SESSION TIME',        value: timeStr },
+      { label: 'DURATION',            value: `${mins} minutes ${secs} seconds` },
+      { label: 'ENGAGEMENT SCORE',    value: `${eng.toFixed(1)} / 100  (${engStatus})` },
+      { label: 'TOTAL FRAMES ANALYZED', value: (metrics?.totalDetectionFrames || 0).toLocaleString() },
+      { label: 'REPORT ID',           value: this._rid },
+    ];
 
-    this.yPosition += 32;
+    infoItems.forEach((item, i) => {
+      const iy = 125 + i * 13;
+      this.doc.setFont('helvetica', 'bold');
+      this.doc.setFontSize(7);
+      this.doc.setTextColor(...C.muted);
+      this.doc.text(item.label, this.L + 6, iy);
+      this.doc.setFont('helvetica', 'bold');
+      this.doc.setFontSize(9.5);
+      this.doc.setTextColor(...C.white);
+      this.doc.text(item.value, this.L + 6, iy + 6);
+    });
+
+    // Generated by footer
+    this.doc.setFont('helvetica', 'normal');
+    this.doc.setFontSize(7.5);
+    this.doc.setTextColor(...C.muted);
+    this.doc.text(
+      `Generated on ${this._now.toLocaleString('en-US')}   |   AI Smart Classroom Monitor v3.0`,
+      this.W / 2, this.H - 10, { align: 'center' }
+    );
   }
 
-  /**
-   * Draw Executive Summary with key metrics
-   */
-  drawExecutiveSummary(data) {
-    // Section title
-    this.doc.setFontSize(14);
-    this.doc.setTextColor(...this.colors.primary);
-    this.doc.text('Executive Summary', this.margin, this.yPosition);
-    this.yPosition += 10;
+  // ═══════════════════════════════════════════════════════════════════════════
+  // PAGE 2 — EXECUTIVE DASHBOARD
+  // ═══════════════════════════════════════════════════════════════════════════
+  _pageExecutiveDashboard(sessionData, metrics) {
+    this._pageHeader('Executive Dashboard', 'High-level performance overview for this monitoring session');
 
-    // Metrics boxes
-    const metrics = [
-      { label: 'SESSION DURATION', value: data.sessionDuration, icon: '⏱' },
-      { label: 'SESSION DATE', value: this.formatSessionDate(data.sessionDate), icon: '📅' },
+    const d      = sessionData || {};
+    const total  = Math.max(metrics?.totalDetectionFrames || 0, 1);
+    const dur    = d.duration || 0;
+    const eng    = d.engagementScore || 0;
+    const avgEng = d.averageEngagement || eng;
+    const focPct = ((metrics?.focusCount || 0) / total * 100);
+    const drowPct = d.drowsinessRate || 0;
+    const stressPct = ((metrics?.stressCount || 0) / total * 100);
+    const confPct   = ((metrics?.confusionCount || 0) / total * 100);
+
+    // ── 6-card KPI grid (2 rows × 3) ───────────────────────────────────────
+    const cw = (this.CW - 6) / 3;
+    const ch = 28;
+
+    const cards = [
       {
-        label: 'ENGAGEMENT SCORE',
-        value: `${data.engagementScore.toFixed(1)}/100`,
-        icon: '🏆',
-        status: data.engagementScore >= 80 ? 'Excellent' : 'Good',
+        label: 'PEAK ENGAGEMENT',
+        value: score(eng),
+        sub:   eng >= 75 ? 'EXCELLENT' : eng >= 55 ? 'GOOD' : eng >= 35 ? 'FAIR' : 'POOR',
+        color: eng >= 75 ? C.green : eng >= 55 ? C.blue : eng >= 35 ? C.orange : C.red,
+      },
+      {
+        label: 'AVG ENGAGEMENT',
+        value: score(avgEng),
+        sub:   `Over ${Math.floor(dur/60)}m ${dur%60}s`,
+        color: avgEng >= 70 ? C.green : avgEng >= 50 ? C.blue : C.orange,
+      },
+      {
+        label: 'FOCUS RATE',
+        value: pct(focPct),
+        sub:   focPct >= 70 ? 'STRONG' : focPct >= 50 ? 'MODERATE' : 'LOW',
+        color: focPct >= 70 ? C.green : focPct >= 50 ? C.orange : C.red,
+      },
+      {
+        label: 'DROWSINESS RATE',
+        value: pct(drowPct),
+        sub:   drowPct < 5 ? 'ALERT' : drowPct < 15 ? 'LOW' : 'ELEVATED',
+        color: drowPct < 5 ? C.green : drowPct < 15 ? C.orange : C.red,
+      },
+      {
+        label: 'STRESS RATE',
+        value: pct(stressPct),
+        sub:   stressPct < 5 ? 'CALM' : stressPct < 15 ? 'MODERATE' : 'HIGH',
+        color: stressPct < 5 ? C.green : stressPct < 15 ? C.orange : C.red,
+      },
+      {
+        label: 'ANALYSIS FRAMES',
+        value: (metrics?.totalDetectionFrames || 0).toLocaleString(),
+        sub:   `${Math.round(total / Math.max(dur, 1) * 10) / 10} fps avg`,
+        color: C.slate,
       },
     ];
 
-    const boxWidth = (this.pageWidth - 2 * this.margin - 6) / 3;
-    const boxHeight = 20;
-    let xPos = this.margin;
+    for (let row = 0; row < 2; row++) {
+      for (let col = 0; col < 3; col++) {
+        const card = cards[row * 3 + col];
+        const cx   = this.L + col * (cw + 3);
+        const cy   = this.y + row * (ch + 4);
 
-    metrics.forEach((metric) => {
-      // Box background
-      this.doc.setFillColor(...this.colors.lightBg);
-      this.doc.rect(xPos, this.yPosition, boxWidth, boxHeight, 'F');
-      this.doc.setDrawColor(...this.colors.border);
-      this.doc.rect(xPos, this.yPosition, boxWidth, boxHeight);
+        this.doc.setFillColor(...C.bgLight);
+        this.doc.rect(cx, cy, cw, ch, 'F');
+        this.doc.setFillColor(...card.color);
+        this.doc.rect(cx, cy, 2.5, ch, 'F');
 
-      // Label
-      this.doc.setFontSize(10);
-      this.doc.setTextColor(...this.colors.text);
-      this.doc.text(metric.label, xPos + 5, this.yPosition + 5);
+        this.doc.setFont('helvetica', 'bold');
+        this.doc.setFontSize(6.5);
+        this.doc.setTextColor(...C.muted);
+        this.doc.text(card.label, cx + 5, cy + 8);
 
-      // Value
-      this.doc.setFontSize(12);
-      this.doc.setTextColor(...this.colors.primary);
-      this.doc.setFont(undefined, 'bold');
-      this.doc.text(metric.value, xPos + 5, this.yPosition + 12);
-      this.doc.setFont(undefined, 'normal');
+        this.doc.setFont('helvetica', 'bold');
+        this.doc.setFontSize(14);
+        this.doc.setTextColor(...card.color);
+        this.doc.text(card.value, cx + 5, cy + 19);
 
-      // Status
-      if (metric.status) {
+        this.doc.setFont('helvetica', 'normal');
+        this.doc.setFontSize(7);
+        this.doc.setTextColor(...C.muted);
+        this.doc.text(card.sub, cx + 5, cy + 25);
+      }
+    }
+
+    this.y += 2 * (ch + 4) + 6;
+
+    // ── Overall rating banner ───────────────────────────────────────────────
+    const rating = eng >= 75 ? 'EXCELLENT' : eng >= 55 ? 'GOOD' : eng >= 35 ? 'FAIR' : 'NEEDS ATTENTION';
+    const rColor = eng >= 75 ? C.green : eng >= 55 ? C.blue : eng >= 35 ? C.orange : C.red;
+
+    this._checkPage(16);
+    this.doc.setFillColor(...rColor);
+    this.doc.rect(this.L, this.y, this.CW, 11, 'F');
+    this.doc.setFont('helvetica', 'bold');
+    this.doc.setFontSize(10);
+    this.doc.setTextColor(...C.white);
+    this.doc.text(`OVERALL PERFORMANCE RATING:  ${rating}`, this.W / 2, this.y + 7.5, { align: 'center' });
+    this.y += 17;
+
+    // ── Summary paragraph ───────────────────────────────────────────────────
+    const summary = this._buildSummaryText(sessionData, metrics);
+    this._checkPage(25);
+    this.doc.setFont('helvetica', 'normal');
+    this.doc.setFontSize(9.5);
+    this.doc.setTextColor(...C.text);
+    const lines = this.doc.splitTextToSize(summary, this.CW);
+    this.doc.text(lines, this.L, this.y);
+    this.y += lines.length * 5.2 + 8;
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // EMOTION ANALYSIS
+  // ═══════════════════════════════════════════════════════════════════════════
+  _sectionEmotionAnalysis(sessionData) {
+    this._sectionTitle('Emotion Analysis');
+
+    const ep = sessionData?.emotionPercentages || {};
+    const emotions = [
+      { label: 'Happy',     value: ep.happy     || 0, color: C.green  },
+      { label: 'Neutral',   value: ep.neutral   || 0, color: C.blue   },
+      { label: 'Sad',       value: ep.sad       || 0, color: C.slate  },
+      { label: 'Angry',     value: ep.angry     || 0, color: C.red    },
+      { label: 'Fearful',   value: ep.fearful   || 0, color: C.orange },
+      { label: 'Surprised', value: ep.surprised || 0, color: C.purple },
+    ].sort((a, b) => b.value - a.value);
+
+    const dominant = emotions[0];
+    const labelW = 26;
+    const barW   = 108;
+    const rowH   = 10;
+    const barH   = 5;
+
+    // Column headers
+    this.doc.setFont('helvetica', 'bold');
+    this.doc.setFontSize(7);
+    this.doc.setTextColor(...C.muted);
+    this.doc.text('EMOTION',     this.L, this.y);
+    this.doc.text('DISTRIBUTION (session average)', this.L + labelW, this.y);
+    this.doc.text('RATING', this.L + labelW + barW + 28, this.y, { align: 'right' });
+    this.y += 5;
+
+    emotions.forEach((e, idx) => {
+      this._checkPage(rowH + 2);
+      const v    = Math.min(100, Math.max(0, Number(e.value)));
+      const fill = (v / 100) * barW;
+
+      // Dominant badge
+      if (idx === 0) {
+        this.doc.setFillColor(...e.color);
+        this.doc.rect(this.L, this.y - 0.5, labelW - 3, barH + 1, 'F');
+        this.doc.setFont('helvetica', 'bold');
         this.doc.setFontSize(8);
-        const statusColor = metric.status === 'Excellent' ? this.colors.success : this.colors.warning;
-        this.doc.setTextColor(...statusColor);
-        this.doc.text(metric.status, xPos + 5, this.yPosition + 17);
+        this.doc.setTextColor(...C.white);
+        this.doc.text(e.label, this.L + 1, this.y + barH - 0.5);
+      } else {
+        this.doc.setFont('helvetica', 'normal');
+        this.doc.setFontSize(9);
+        this.doc.setTextColor(...C.text);
+        this.doc.text(e.label, this.L, this.y + barH - 0.5);
       }
 
-      xPos += boxWidth + 3;
+      // Background bar
+      this.doc.setFillColor(...C.gray);
+      this.doc.rect(this.L + labelW, this.y, barW, barH, 'F');
+
+      // Fill
+      if (fill > 0.2) {
+        this.doc.setFillColor(...e.color);
+        this.doc.rect(this.L + labelW, this.y, fill, barH, 'F');
+      }
+
+      // Percentage label inside/after bar
+      this.doc.setFont('helvetica', 'bold');
+      this.doc.setFontSize(8.5);
+      this.doc.setTextColor(...e.color);
+      this.doc.text(pct(v), this.L + labelW + barW + 28, this.y + barH - 0.5, { align: 'right' });
+
+      this.y += rowH;
     });
 
-    this.yPosition += boxHeight + 12;
-  }
-
-  /**
-   * Draw Performance Narrative
-   */
-  drawPerformanceNarrative(data) {
-    // Check if new page needed
-    if (this.yPosition > this.pageHeight - 80) {
-      this.doc.addPage();
-      this.yPosition = this.margin;
-    }
-
-    // Section title
-    this.doc.setFontSize(14);
-    this.doc.setTextColor(...this.colors.primary);
-    this.doc.text('Performance Narrative', this.margin, this.yPosition);
-    this.yPosition += 10;
-
-    // Background box
-    this.doc.setFillColor(...this.colors.lightBg);
-    const textWidth = this.pageWidth - 2 * this.margin - 10;
-    const lines = this.doc.splitTextToSize(data.narrative, textWidth);
-    const textHeight = lines.length * 5 + 8;
-
-    this.doc.rect(this.margin, this.yPosition, this.pageWidth - 2 * this.margin, textHeight, 'F');
-    this.doc.setDrawColor(...this.colors.border);
-    this.doc.rect(this.margin, this.yPosition, this.pageWidth - 2 * this.margin, textHeight);
-
-    // Text
-    this.doc.setFontSize(10);
-    this.doc.setTextColor(...this.colors.text);
-    this.doc.text(
-      lines,
-      this.margin + 5,
-      this.yPosition + 5
-    );
-
-    this.yPosition += textHeight + 10;
-  }
-
-  /**
-   * Draw Monitoring Metrics table
-   */
-  drawMonitoringMetrics(data) {
-    // Check if new page needed
-    if (this.yPosition > this.pageHeight - 100) {
-      this.doc.addPage();
-      this.yPosition = this.margin;
-    }
-
-    // Section title
-    this.doc.setFontSize(14);
-    this.doc.setTextColor(...this.colors.primary);
-    this.doc.text('Monitoring Metrics', this.margin, this.yPosition);
-    this.yPosition += 10;
-
-    // Table headers
-    const colWidths = [70, 50, 40];
-    const rowHeight = 7;
-
-    // Header background
-    this.doc.setFillColor(...this.colors.lightBg);
-    this.doc.rect(
-      this.margin,
-      this.yPosition,
-      this.pageWidth - 2 * this.margin,
-      rowHeight,
-      'F'
-    );
-
-    // Header text
-    this.doc.setFontSize(9);
-    this.doc.setFont(undefined, 'bold');
-    this.doc.setTextColor(...this.colors.text);
-
-    let xPos = this.margin + 3;
-    this.doc.text('METRIC DESCRIPTION', xPos, this.yPosition + 5);
-    xPos += colWidths[0];
-    this.doc.text('VALUE', xPos, this.yPosition + 5);
-    xPos += colWidths[1];
-    this.doc.text('STATUS', xPos, this.yPosition + 5);
-
-    this.yPosition += rowHeight;
-    this.doc.setFont(undefined, 'normal');
-
-    // Table rows
-    this.doc.setDrawColor(...this.colors.border);
-    this.doc.setLineWidth(0.3);
-
-    data.metrics.forEach((metric, index) => {
-      const alternateRowBg = index % 2 === 0 ? [255, 255, 255] : [248, 248, 248];
-
-      this.doc.setFillColor(...alternateRowBg);
-      this.doc.rect(
-        this.margin,
-        this.yPosition,
-        this.pageWidth - 2 * this.margin,
-        rowHeight,
-        'F'
+    // Emotion summary table
+    this.y += 3;
+    this._checkPage(40);
+    this._miniTableHeader(['EMOTION', 'SESSION AVG', 'CATEGORY', 'IMPACT']);
+    emotions.forEach((e, idx) => {
+      const v    = Number(e.value);
+      const cat  = v > 50 ? 'Dominant' : v > 20 ? 'Present' : v > 5 ? 'Mild' : 'Minimal';
+      const impact = e.label === 'Happy' ? 'Positive'
+        : e.label === 'Neutral' ? 'Neutral'
+        : e.label === 'Angry' || e.label === 'Fearful' ? 'Negative'
+        : e.label === 'Sad' ? 'Negative' : 'Variable';
+      const iColor = impact === 'Positive' ? C.green : impact === 'Negative' ? C.red : C.slate;
+      this._miniTableRow(
+        [e.label, pct(v), cat, impact],
+        idx,
+        [null, e.color, null, iColor]
       );
-
-      this.doc.setTextColor(...this.colors.text);
-      this.doc.setFontSize(9);
-
-      xPos = this.margin + 3;
-      this.doc.text(metric.label, xPos, this.yPosition + 5);
-
-      xPos += colWidths[0];
-      this.doc.setFont(undefined, 'bold');
-      this.doc.text(String(metric.value), xPos, this.yPosition + 5);
-      this.doc.setFont(undefined, 'normal');
-
-      xPos += colWidths[1];
-      const statusColor = metric.status === 'OK' ? this.colors.success : this.colors.warning;
-      this.doc.setTextColor(...statusColor);
-      this.doc.text(metric.status, xPos, this.yPosition + 5);
-
-      // Border
-      this.doc.setDrawColor(...this.colors.border);
-      this.doc.line(this.margin, this.yPosition + rowHeight, this.pageWidth - this.margin, this.yPosition + rowHeight);
-
-      this.yPosition += rowHeight;
     });
+    this.y += 5;
 
-    this.yPosition += 5;
+    // Narrative
+    this._checkPage(20);
+    const narrative = `During this session the student's primary emotional state was ${dominant.label.toLowerCase()} (${pct(dominant.value)} average), which is ${dominant.label === 'Happy' || dominant.label === 'Neutral' ? 'a positive indicator for learning receptivity' : 'a signal that warrants monitoring'}. The overall emotional profile ${Number(ep.happy || 0) + Number(ep.neutral || 0) > 60 ? 'leans constructive, suggesting a comfortable learning environment' : 'shows some negative emotional load that may be affecting concentration and retention'}.`;
+    this._paragraph(narrative);
   }
 
-  /**
-   * Draw footer
-   */
-  drawFooter(data) {
-    const yPos = this.pageHeight - 10;
-    const pageCount = this.doc.internal.pages.length - 1;
-
-    this.doc.setFontSize(8);
-    this.doc.setTextColor(150, 150, 150);
-
-    this.doc.text('© 2026 EDUMONITOR AI. PROPRIETARY ANALYTICS.', this.margin, yPos);
-    this.doc.text(`PAGE 1 OF ${pageCount}`, this.pageWidth - this.margin - 30, yPos);
-  }
-
-  /**
-   * Comprehensive report with all sections
-   */
-  generateComprehensiveReport(sessionData, sessionMetrics, eventLogger) {
-    this.doc = new jsPDF();
-    this.yPosition = 10;
-    this.eventLogger = eventLogger;
-
-    this.addHeader();
-    this.addExecutiveSummary(sessionData, sessionMetrics);
-    this.addEngagementTrendsAnalysis(sessionData);
-    this.addFocusStatistics(sessionMetrics, eventLogger);
-    this.addStressAnalysis(sessionMetrics, eventLogger);
-    this.addConfusionAnalysis(sessionMetrics, eventLogger);
-    this.addAttentionSummary(sessionMetrics, eventLogger);
-    this.addHeadPoseAnalysis(sessionMetrics);
-    this.addEyeGazeAnalysis(sessionMetrics);
-    this.addActivityDetection(sessionMetrics);
-    this.addAiInsights(sessionMetrics, eventLogger);
-    this.addAlerts(sessionMetrics);
-    this.addRecommendations(sessionMetrics, eventLogger);
-    this.addFooter();
-
-    return this.doc;
-  }
-
-  addHeader() {
-    // Dark header
-    this.doc.setFillColor(15, 23, 42);
-    this.doc.rect(0, 0, 210, 25, 'F');
-
-    // Title
-    this.doc.setTextColor(255, 255, 255);
-    this.doc.setFontSize(24);
-    this.doc.text('AI SMART CLASSROOM', 15, 18);
-
-    this.doc.setFontSize(10);
-    this.doc.setTextColor(200, 200, 200);
-    this.doc.text('Comprehensive Engagement & Behavioral Analysis Report', 15, 23);
-
-    this.yPosition = 32;
-  }
-
-  addExecutiveSummary(sessionData, metrics) {
-    this.addSectionTitle('📋 Executive Summary');
-
-    this.doc.setFontSize(10);
-    this.doc.setTextColor(0, 0, 0);
-
-    const duration = sessionData?.duration || 0;
-    const minutes = Math.floor(duration / 60);
-    const seconds = duration % 60;
-
-    this.addText(`Session Duration: ${minutes}m ${seconds}s`);
-    this.addText(`Session Date: ${new Date().toLocaleDateString()}`);
-    this.addText(`Total Detection Frames: ${metrics?.totalDetectionFrames || 0}`);
-
-    const focusPercentage = metrics?.totalDetectionFrames > 0 
-      ? ((metrics?.focusCount / metrics?.totalDetectionFrames) * 100).toFixed(1)
-      : 'N/A';
-
-    const engagementScore = sessionData?.engagementScore || 0;
-    const engagementStatus = engagementScore >= 70 ? '#10b981' : engagementScore >= 50 ? '#f59e0b' : '#ef4444';
-
-    this.addText(`Overall Engagement Score: ${engagementScore.toFixed(1)}/100`, engagementStatus);
-    this.addText(`Average Focus Percentage: ${focusPercentage}%`, '#3b82f6');
-    this.addText(`Sleep/Drowsiness Events: ${metrics?.sleepCount || 0}`, '#8b5cf6');
-    this.addText(`Stress Events: ${metrics?.stressCount || 0}`, '#ef4444');
-    this.addText(`Confusion Events: ${metrics?.confusionCount || 0}`, '#f59e0b');
-
-    this.yPosition += 8;
-  }
-
-  addEngagementTrendsAnalysis(sessionData) {
-    this.addSectionTitle('📈 Engagement Trends Analysis');
-
-    this.doc.setFontSize(10);
-
-    const emotionHistory = sessionData?.emotionHistory || [];
-
-    if (emotionHistory.length === 0) {
-      this.addText('Insufficient data - No engagement history recorded', '#666666');
-      this.yPosition += 8;
-      return;
-    }
-
-    // Calculate trend statistics
-    const engagementValues = emotionHistory.map(h => h.engagement || 0);
-    const avgEngagement = (engagementValues.reduce((a, b) => a + b, 0) / engagementValues.length).toFixed(1);
-    const maxEngagement = Math.max(...engagementValues).toFixed(1);
-    const minEngagement = Math.min(...engagementValues).toFixed(1);
-
-    // Trend direction
-    const firstHalf = engagementValues.slice(0, Math.floor(engagementValues.length / 2));
-    const secondHalf = engagementValues.slice(Math.floor(engagementValues.length / 2));
-    const firstAvg = firstHalf.reduce((a, b) => a + b, 0) / firstHalf.length;
-    const secondAvg = secondHalf.reduce((a, b) => a + b, 0) / secondHalf.length;
-    const trendDirection = secondAvg > firstAvg ? '📈 Rising' : secondAvg < firstAvg ? '📉 Declining' : '➡️ Stable';
-
-    this.addText(`Average Engagement: ${avgEngagement}/100`, '#3b82f6');
-    this.addText(`Peak Engagement: ${maxEngagement}/100`);
-    this.addText(`Lowest Engagement: ${minEngagement}/100`);
-    this.addText(`Trend: ${trendDirection}`, '#6b7280');
-    this.addText(`Data Points: ${emotionHistory.length} readings`);
-
-    this.yPosition += 8;
-  }
-
-  addFocusStatistics(metrics, eventLogger) {
-    this.addSectionTitle('🎯 Focus Statistics');
-
-    this.doc.setFontSize(10);
-
-    const totalFrames = metrics?.totalDetectionFrames || 0;
-    const focusCount = metrics?.focusCount || 0;
-
-    if (totalFrames === 0) {
-      this.addText('Insufficient data - No focus events recorded', '#666666');
-      this.yPosition += 8;
-      return;
-    }
-
-    const focusPercentage = ((focusCount / totalFrames) * 100).toFixed(1);
-    const focusEvents = eventLogger?.getEventsByType('FOCUS_LOST') || [];
-    const focusLostCount = focusEvents.length;
-
-    let focusStatus = '#10b981';
-    if (focusPercentage < 40) focusStatus = '#ef4444';
-    else if (focusPercentage < 60) focusStatus = '#f59e0b';
-
-    this.addText(`Overall Focus Rate: ${focusPercentage}%`, focusStatus);
-    this.addText(`Focused Frames: ${focusCount} / ${totalFrames}`);
-    this.addText(`Focus Lost Events: ${focusLostCount}`, focusLostCount > 5 ? '#f59e0b' : '#10b981');
-
-    if (focusPercentage >= 70) {
-      this.addText('✅ Excellent focus maintained throughout session', '#10b981');
-    } else if (focusPercentage >= 50) {
-      this.addText('⚠️ Moderate focus with some attention lapses', '#f59e0b');
-    } else {
-      this.addText('🚨 Low focus with frequent distractions', '#ef4444');
-    }
-
-    this.yPosition += 8;
-  }
-
-  addStressAnalysis(sessionMetrics, eventLogger) {
-    this.addSectionTitle('😰 Stress Analysis');
-
-    this.doc.setFontSize(10);
-
-    const stressEvents = eventLogger?.getEventsByType('STRESS_SPIKE') || [];
-    const stressCount = sessionMetrics?.stressCount || 0;
-
-    if (stressCount === 0 && stressEvents.length === 0) {
-      this.addText('✅ No significant stress detected - Session was relaxed', '#10b981');
-      this.yPosition += 8;
-      return;
-    }
-
-    this.addText(`Total Stress Events: ${stressEvents.length}`, stressCount > 3 ? '#dc2626' : '#10b981');
-    this.addText(`Session Stress Count: ${stressCount}`, stressCount > 3 ? '#dc2626' : '#10b981');
-
-    // Calculate average stress score if available
-    if (stressEvents.length > 0) {
-      const avgStressScore = (
-        stressEvents.reduce((sum, e) => sum + (e.data?.stressScore || 0), 0) / stressEvents.length
-      ).toFixed(1);
-      this.addText(`Average Stress Score: ${avgStressScore}/100`, stressCount > 3 ? '#dc2626' : '#10b981');
-    }
-
-    if (stressCount > 3) {
-      this.addText('🚨 High stress indicators - Recommend checking on student', '#dc2626');
-    } else if (stressCount > 0) {
-      this.addText('⚠️ Some stress indicators detected - Monitor closely', '#f59e0b');
-    }
-
-    this.yPosition += 8;
-  }
-
-  addConfusionAnalysis(sessionMetrics, eventLogger) {
-    this.addSectionTitle('❓ Confusion Analysis');
-
-    this.doc.setFontSize(10);
-
-    const confusionEvents = eventLogger?.getEventsByType('CONFUSION_SPIKE') || [];
-    const confusionCount = sessionMetrics?.confusionCount || 0;
-
-    if (confusionCount === 0 && confusionEvents.length === 0) {
-      this.addText('✅ No confusion detected - Content well understood', '#10b981');
-      this.yPosition += 8;
-      return;
-    }
-
-    this.addText(`Total Confusion Events: ${confusionEvents.length}`, confusionCount > 2 ? '#f59e0b' : '#10b981');
-    this.addText(`Session Confusion Count: ${confusionCount}`, confusionCount > 2 ? '#f59e0b' : '#10b981');
-
-    // Calculate average confusion score if available
-    if (confusionEvents.length > 0) {
-      const avgConfusionScore = (
-        confusionEvents.reduce((sum, e) => sum + (e.data?.confusionScore || 0), 0) / confusionEvents.length
-      ).toFixed(1);
-      this.addText(`Average Confusion Score: ${avgConfusionScore}/100`);
-    }
-
-    if (confusionCount > 2) {
-      this.addText('⚠️ Notable confusion patterns - Content may need clarification', '#f59e0b');
-    } else if (confusionCount > 0) {
-      this.addText('ℹ️ Minor confusion detected - Generally understood', '#3b82f6');
-    }
-
-    this.yPosition += 8;
-  }
-
-  addAttentionSummary(sessionMetrics, eventLogger) {
-    this.addSectionTitle('👁️ Attention Summary');
-
-    this.doc.setFontSize(10);
-
-    const sleepEvents = eventLogger?.getEventsByType('SLEEP_DETECTED') || [];
-    const sleepCount = sessionMetrics?.sleepCount || 0;
-
-    if (sleepCount === 0 && sleepEvents.length === 0) {
-      this.addText('✅ No drowsiness detected - Maintained alertness', '#10b981');
-      this.yPosition += 8;
-      return;
-    }
-
-    this.addText(`Sleep/Drowsiness Events: ${sleepEvents.length}`, sleepCount > 5 ? '#dc2626' : '#10b981');
-    this.addText(`Session Sleep Count: ${sleepCount}`, sleepCount > 5 ? '#dc2626' : '#10b981');
-
-    // Calculate average sleep score if available
-    if (sleepEvents.length > 0) {
-      const avgSleepScore = (
-        sleepEvents.reduce((sum, e) => sum + (e.data?.sleepScore || 0), 0) / sleepEvents.length
-      ).toFixed(1);
-      this.addText(`Average Drowsiness Score: ${avgSleepScore}/100`);
-    }
-
-    if (sleepCount > 5) {
-      this.addText('😴 Significant drowsiness detected - Recommend break', '#dc2626');
-    } else if (sleepCount > 0) {
-      this.addText('⚠️ Some drowsiness observed - Monitor alertness', '#f59e0b');
-    }
-
-    this.yPosition += 8;
-  }
-
-  addHeadPoseAnalysis(metrics) {
-    this.addSectionTitle('🎯 Head Pose Estimation');
-
-    this.doc.setFontSize(10);
-
-    const headPoseMetrics = metrics?.headPoseMetrics;
-
-    if (!headPoseMetrics) {
-      this.addText('Insufficient data - Head pose analysis not available', '#666666');
-      this.yPosition += 8;
-      return;
-    }
-
-    this.addText(`Looking Center: ${(headPoseMetrics.centerPercentage || 0).toFixed(1)}%`);
-    this.addText(`Looking Left: ${(headPoseMetrics.leftPercentage || 0).toFixed(1)}%`);
-    this.addText(`Looking Right: ${(headPoseMetrics.rightPercentage || 0).toFixed(1)}%`);
-    this.addText(`Looking Up: ${(headPoseMetrics.upPercentage || 0).toFixed(1)}%`);
-    this.addText(`Looking Down: ${(headPoseMetrics.downPercentage || 0).toFixed(1)}%`);
-
-    const centerPercentage = headPoseMetrics.centerPercentage || 0;
-    if (centerPercentage > 70) {
-      this.addText('✅ Good head positioning - Focused on screen', '#10b981');
-    } else if (centerPercentage > 50) {
-      this.addText('⚠️ Head turning detected - Monitor attention', '#f59e0b');
-    } else {
-      this.addText('🔄 Frequent head movements - Possible distraction', '#f59e0b');
-    }
-
-    this.yPosition += 8;
-  }
-
-  addEyeGazeAnalysis(metrics) {
-    this.addSectionTitle('👀 Eye Gaze Tracking');
-
-    this.doc.setFontSize(10);
-
-    if (!metrics?.eyeTrackingMetrics) {
-      this.addText('Insufficient data - Eye tracking analysis not available', '#666666');
-      this.yPosition += 8;
-      return;
-    }
-
-    const eyeMetrics = metrics.eyeTrackingMetrics;
-    const focusedPercentage = (eyeMetrics.focusedPercentage || 0).toFixed(1);
-    const distractedPercentage = (eyeMetrics.distractedPercentage || 0).toFixed(1);
-    const sleepingPercentage = (eyeMetrics.sleepingPercentage || 0).toFixed(1);
-
-    this.addText(`Focused Eye State: ${focusedPercentage}%`, '#10b981');
-    this.addText(`Distracted Eye State: ${distractedPercentage}%`, distractedPercentage > 30 ? '#f59e0b' : '#10b981');
-    this.addText(`Sleeping Eye State: ${sleepingPercentage}%`, sleepingPercentage > 10 ? '#dc2626' : '#10b981');
-
-    if (focusedPercentage > 70) {
-      this.addText('✅ Eyes maintain focus - Good engagement', '#10b981');
-    } else if (distractedPercentage > 30) {
-      this.addText('⚠️ Eyes frequently distracted - Attention needed', '#f59e0b');
-    } else if (sleepingPercentage > 10) {
-      this.addText('😴 Signs of eye closure - Drowsiness detected', '#dc2626');
-    }
-
-    this.yPosition += 8;
-  }
-
-  addActivityDetection(metrics) {
-    this.addSectionTitle('🚶 Human Activity Detection');
-
-    this.doc.setFontSize(10);
-
-    const multiplePersonCount = metrics?.multiplePersonCount || 0;
-    const standingDetected = (metrics?.standingDetected || 0) > 0;
-    const leavingSeatDetected = (metrics?.leavingSeatDetected || 0) > 0;
-
-    if (multiplePersonCount === 0 && !standingDetected && !leavingSeatDetected) {
-      this.addText('✅ Single student, normal seating position maintained', '#10b981');
-      this.yPosition += 8;
-      return;
-    }
-
-    if (multiplePersonCount > 0) {
-      this.addText(`⚠️ Multiple Persons Detected: ${multiplePersonCount} instances`, '#f59e0b');
-    }
-
-    if (standingDetected) {
-      this.addText('⚠️ Standing position detected during session', '#f59e0b');
-    }
-
-    if (leavingSeatDetected) {
-      this.addText('⚠️ Student left seating area', '#f59e0b');
-    }
-
-    this.yPosition += 8;
-  }
-
-  addAiInsights(sessionMetrics, eventLogger) {
-    this.addSectionTitle('🤖 AI-Generated Insights');
-
-    this.doc.setFontSize(10);
-
-    const insights = [];
-
-    const focusPercentage = sessionMetrics?.totalDetectionFrames > 0
-      ? (sessionMetrics?.focusCount / sessionMetrics?.totalDetectionFrames) * 100
-      : 0;
-
-    if (focusPercentage > 80) {
-      insights.push('✅ Excellent focus - Student highly engaged throughout session');
-    } else if (focusPercentage > 60) {
-      insights.push('⚠️ Moderate attention - Some distractions detected');
-    } else {
-      insights.push('🚨 Low focus - Significant distraction issues need attention');
-    }
-
-    const sleepEvents = eventLogger?.getEventsByType('SLEEP_DETECTED') || [];
-    if (sleepEvents.length > 5) {
-      insights.push('😴 High drowsiness detected - Recommend break or activity change');
-    }
-
-    const stressEvents = eventLogger?.getEventsByType('STRESS_SPIKE') || [];
-    if (stressEvents.length > 3) {
-      insights.push('😰 Stress indicators detected - Consider checking student wellbeing');
-    }
-
-    const confusionEvents = eventLogger?.getEventsByType('CONFUSION_SPIKE') || [];
-    if (confusionEvents.length > 0) {
-      insights.push('❓ Confusion patterns detected - Content may need clarification');
-    }
-
-    const focusLostEvents = eventLogger?.getEventsByType('FOCUS_LOST') || [];
-    if (focusLostEvents.length > 5) {
-      insights.push('📉 Frequent focus lapses - Consider interactive engagement');
-    }
-
-    if (insights.length === 0) {
-      insights.push('ℹ️ No significant behavioral patterns detected');
-    }
-
-    insights.forEach(insight => {
-      this.addText(insight);
-    });
-
-    this.yPosition += 8;
-  }
-
-  addAlerts(metrics) {
-    this.addSectionTitle('🚨 Alert Summary');
-
-    this.doc.setFontSize(10);
-
-    const alerts = metrics?.alerts || [];
-
-    if (alerts.length === 0) {
-      this.addText('✅ No critical alerts during session', '#10b981');
-    } else {
-      alerts.forEach(alert => {
-        const icon = alert.severity === 'HIGH' ? '🚨' : '⚠️';
-        this.addText(`${icon} [${alert.type}] ${alert.message}`);
-      });
-    }
-
-    this.yPosition += 8;
-  }
-
-  addRecommendations(metrics, eventLogger) {
-    this.addSectionTitle('💡 AI Recommendations');
-
-    this.doc.setFontSize(10);
-
-    const recommendations = [];
-
-    const sleepCount = metrics?.sleepCount || 0;
-    if (sleepCount > 2) {
-      recommendations.push('• Schedule a break - Drowsiness is affecting engagement');
-    }
-
-    const totalFrames = metrics?.totalDetectionFrames || 1;
-    const focusPercentage = (metrics?.focusCount / totalFrames) * 100;
-
-    if (focusPercentage > 80) {
-      recommendations.push('• Maintain current teaching approach - Student is highly engaged');
-    } else if (focusPercentage < 50) {
-      recommendations.push('• Consider interactive activities to boost engagement');
-    }
-
-    const stressEvents = eventLogger?.getEventsByType('STRESS_SPIKE') || [];
-    if (stressEvents.length > 0) {
-      recommendations.push('• Check in with student - Stress indicators detected');
-    }
-
-    const confusionEvents = eventLogger?.getEventsByType('CONFUSION_SPIKE') || [];
-    if (confusionEvents.length > 0) {
-      recommendations.push('• Review content - Confusion patterns detected');
-    }
-
-    if (metrics?.multiplePersonCount > 0) {
-      recommendations.push('• Verify single student recording - Multiple persons detected');
-    }
-
-    if (recommendations.length === 0) {
-      recommendations.push('• Session appears normal - Continue current approach');
-    }
-
-    recommendations.forEach(rec => {
-      this.addText(rec);
-    });
-
-    this.yPosition += 8;
-  }
-
-  addFooter() {
-    this.doc.setFontSize(8);
-    this.doc.setTextColor(120, 120, 120);
-
-    this.doc.text(
-      `Report Generated: ${new Date().toLocaleString()}`,
-      15,
-      this.doc.internal.pageSize.height - 10
-    );
-
-    this.doc.text(
-      'AI Smart Classroom System v3.0 | Professional Engagement Monitoring',
-      15,
-      this.doc.internal.pageSize.height - 5
-    );
-  }
-
-  addSectionTitle(title) {
-    this.checkPageBreak(12);
-
-    this.doc.setFontSize(14);
-    this.doc.setTextColor(15, 23, 42);
-    this.doc.text(title, 15, this.yPosition);
-
-    this.doc.setDrawColor(100, 100, 100);
-    this.doc.line(15, this.yPosition + 2, 195, this.yPosition + 2);
-
-    this.yPosition += 8;
-  }
-
-  addText(text, color = '#000000', bold = false) {
-    this.checkPageBreak(6);
-
-    this.doc.setFontSize(10);
-    
-    if (bold) {
-      this.doc.setFont(undefined, 'bold');
-    }
-
-    const rgb = this.hexToRgb(color);
-    this.doc.setTextColor(rgb.r, rgb.g, rgb.b);
-
-    this.doc.text(text, 20, this.yPosition, { maxWidth: 170 });
-
-    if (bold) {
-      this.doc.setFont(undefined, 'normal');
-    }
-
-    this.yPosition += 6;
-  }
-
-  addTable(data) {
-    this.checkPageBreak(30);
-
-    const colWidth = (175) / data[0].length;
-    const rowHeight = 6;
-
-    // Header
-    this.doc.setFillColor(15, 23, 42);
-    this.doc.setTextColor(255, 255, 255);
-    this.doc.setFontSize(9);
-
-    data[0].forEach((header, i) => {
-      this.doc.text(header, 20 + i * colWidth + 2, this.yPosition + 4);
-    });
-
-    this.yPosition += rowHeight;
-
-    // Rows
-    this.doc.setTextColor(0, 0, 0);
-    data.slice(1).forEach((row, rowIdx) => {
-      if (rowIdx % 2 === 0) {
-        this.doc.setFillColor(240, 240, 240);
-        this.doc.rect(15, this.yPosition - 2, 180, rowHeight, 'F');
-      }
-
-      row.forEach((cell, i) => {
-        this.doc.text(cell.toString(), 20 + i * colWidth + 2, this.yPosition + 4);
-      });
-
-      this.yPosition += rowHeight;
-    });
-
-    this.yPosition += 2;
-  }
-
-  checkPageBreak(height) {
-    if (this.yPosition + height > this.doc.internal.pageSize.height - 10) {
-      this.doc.addPage();
-      this.yPosition = 10;
-    }
-  }
-
-  hexToRgb(hex) {
-    const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
-    return result ? {
-      r: parseInt(result[1], 16),
-      g: parseInt(result[2], 16),
-      b: parseInt(result[3], 16)
-    } : { r: 0, g: 0, b: 0 };
-  }
-
-  /**
-   * Format date for report (e.g., "May 30, 2026 | 10:28 AM")
-   */
-  formatDate(date) {
-    if (typeof date === 'string') date = new Date(date);
-    const options = { year: 'numeric', month: 'long', day: 'numeric' };
-    const dateStr = date.toLocaleDateString('en-US', options);
-    const timeStr = date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
-    return `${dateStr} | ${timeStr} AM`;
-  }
-
-  /**
-   * Format session date (e.g., "5/30/2026")
-   */
-  formatSessionDate(date) {
-    if (typeof date === 'string') date = new Date(date);
-    return date.toLocaleDateString('en-US', { year: 'numeric', month: 'numeric', day: 'numeric' });
-  }
-
-  /**
-   * Generate unique report ID (e.g., "EDU-2026-0530-01")
-   */
-  generateReportId() {
-    const date = new Date();
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    const random = String(Math.floor(Math.random() * 100)).padStart(2, '0');
-    return `EDU-${year}-${month}${day}-${random}`;
-  }
-
-  /**
-   * Get default narrative text
-   */
-  getDefaultNarrative() {
-    return `During the monitored interval, the classroom demonstrated exemplary focus levels, maintaining an optimal engagement score throughout the pedagogical delivery. AI behavioral modeling indicates a highly receptive learning environment with minimal involuntary cognitive shifts. Peripheral distractions were statistically insignificant, and peer-to-peer interactions remained strictly within academic parameters. The baseline emotional state suggests high confidence and low cognitive load across the student cohort.`;
-  }
-
-  /**
-   * Get default metrics matching reference image
-   */
-  getDefaultMetrics() {
-    return [
-      { label: 'Focus Events', value: 256, status: 'OK' },
-      { label: 'Sleep Events', value: 1, status: 'OK' },
-      { label: 'Multiple Persons Detected', value: 1, status: 'WARN' },
-      { label: 'Stress Detected', value: 0, status: 'OK' },
-      { label: 'Confusion Detected', value: 0, status: 'OK' },
-      { label: 'Frustration Detected', value: 0, status: 'WARN' },
+  // ═══════════════════════════════════════════════════════════════════════════
+  // ATTENTION & FOCUS
+  // ═══════════════════════════════════════════════════════════════════════════
+  _sectionAttentionFocus(sessionData, metrics) {
+    this._sectionTitle('Attention & Focus Analysis');
+
+    const d      = sessionData || {};
+    const att    = d.attentionDistribution || { focused: 0, distracted: 0, away: 0 };
+    const total  = Math.max(metrics?.totalDetectionFrames || 0, 1);
+    const focPct = ((metrics?.focusCount || 0) / total * 100);
+
+    // Large focus rate gauge (simulated with nested rectangles)
+    this._checkPage(30);
+    const gx = this.L, gy = this.y, gw = this.CW, gh = 16;
+    this.doc.setFillColor(...C.gray);
+    this.doc.rect(gx, gy, gw, gh, 'F');
+    const fColor = focPct >= 70 ? C.green : focPct >= 50 ? C.orange : C.red;
+    this.doc.setFillColor(...fColor);
+    this.doc.rect(gx, gy, gw * (focPct / 100), gh, 'F');
+    this.doc.setFont('helvetica', 'bold');
+    this.doc.setFontSize(11);
+    this.doc.setTextColor(...C.white);
+    this.doc.text(`OVERALL FOCUS RATE: ${pct(focPct)}`, gx + gw / 2, gy + 10.5, { align: 'center' });
+    this.y += gh + 7;
+
+    // Attention distribution bars
+    const attData = [
+      { label: 'Focused',           value: att.focused    || 0, color: C.green  },
+      { label: 'Distracted',        value: att.distracted || 0, color: C.orange },
+      { label: 'Away From Screen',  value: att.away       || 0, color: C.red    },
     ];
+
+    this._checkPage(40);
+    this.doc.setFont('helvetica', 'bold');
+    this.doc.setFontSize(8.5);
+    this.doc.setTextColor(...C.navyMid);
+    this.doc.text('ATTENTION STATE DISTRIBUTION', this.L, this.y);
+    this.y += 6;
+
+    attData.forEach((a) => {
+      this._checkPage(9);
+      const v = Math.min(100, Math.max(0, Number(a.value)));
+      this.doc.setFont('helvetica', 'normal');
+      this.doc.setFontSize(9);
+      this.doc.setTextColor(...C.text);
+      this.doc.text(a.label, this.L, this.y + 4.5);
+
+      this.doc.setFillColor(...C.gray);
+      this.doc.rect(this.L + 40, this.y, 110, 5, 'F');
+      if (v > 0.2) {
+        this.doc.setFillColor(...a.color);
+        this.doc.rect(this.L + 40, this.y, 110 * v / 100, 5, 'F');
+      }
+      this.doc.setFont('helvetica', 'bold');
+      this.doc.setFontSize(9);
+      this.doc.setTextColor(...a.color);
+      this.doc.text(pct(v), this.L + 155, this.y + 4.5);
+      this.y += 9;
+    });
+
+    this.y += 4;
+
+    // Metrics table
+    this._checkPage(50);
+    this._miniTableHeader(['FOCUS METRIC', 'COUNT', 'RATE', 'BENCHMARK', 'STATUS']);
+    const focusRows = [
+      {
+        cells: ['Focused Frames',  String(metrics?.focusCount || 0),   pct(focPct),  '> 70%', focPct >= 70 ? 'ABOVE TARGET' : focPct >= 50 ? 'NEAR TARGET' : 'BELOW TARGET'],
+        colors: [null, null, null, null, focPct >= 70 ? C.green : focPct >= 50 ? C.orange : C.red],
+      },
+      {
+        cells: ['Drowsy Frames',  String(Math.round((d.drowsinessRate || 0) / 100 * total)), pct(d.drowsinessRate || 0),  '< 10%', (d.drowsinessRate || 0) < 10 ? 'GOOD' : 'ELEVATED'],
+        colors: [null, null, null, null, (d.drowsinessRate || 0) < 10 ? C.green : C.red],
+      },
+      {
+        cells: ['Sleep Events',   String(metrics?.sleepCount || 0),   pct((metrics?.sleepCount || 0) / total * 100),   '< 5',   (metrics?.sleepCount || 0) < 5 ? 'ACCEPTABLE' : 'HIGH'],
+        colors: [null, null, null, null, (metrics?.sleepCount || 0) < 5 ? C.green : C.red],
+      },
+    ];
+    focusRows.forEach((r, i) => this._miniTableRow(r.cells, i, r.colors));
+    this.y += 5;
+
+    // Paragraph
+    const focNarrative = `Attention analysis reveals that the student was in a focused state for ${pct(att.focused || 0)} of the session, distracted for ${pct(att.distracted || 0)}, and away from the screen for ${pct(att.away || 0)}. ${focPct >= 70 ? 'These levels indicate strong sustained attention.' : focPct >= 50 ? 'Attention levels are moderate; targeted re-engagement techniques may help.' : 'Low focus rates suggest significant attention difficulties during this session.'}`;
+    this._paragraph(focNarrative);
   }
 
-  /**
-   * Download the generated PDF
-   */
-  downloadReport(doc, filename = 'classroom-report.pdf') {
-    doc.save(filename);
+  // ═══════════════════════════════════════════════════════════════════════════
+  // BEHAVIORAL BREAKDOWN
+  // ═══════════════════════════════════════════════════════════════════════════
+  _sectionBehavioralBreakdown(metrics, eventLogger) {
+    this._sectionTitle('Behavioral Event Breakdown');
+
+    const total = Math.max(metrics?.totalDetectionFrames || 0, 1);
+    const sl    = metrics?.sleepCount          || 0;
+    const st    = metrics?.stressCount         || 0;
+    const co    = metrics?.confusionCount      || 0;
+    const mp    = metrics?.multiplePersonCount || 0;
+
+    const rows = [
+      {
+        category: 'Sleep / Drowsiness',
+        events: sl, rate: sl / total * 100,
+        severity: sl === 0 ? 'NONE' : sl < 5 ? 'LOW' : sl < 15 ? 'MODERATE' : 'HIGH',
+        sevColor: sl === 0 ? C.green : sl < 5 ? C.blue : sl < 15 ? C.orange : C.red,
+        detail: sl === 0 ? 'No drowsiness detected — student remained alert.' : `${sl} drowsiness event(s) recorded. ${sl > 10 ? 'Significant fatigue detected.' : 'Minor fatigue present.'}`,
+      },
+      {
+        category: 'Stress Indicators',
+        events: st, rate: st / total * 100,
+        severity: st === 0 ? 'NONE' : st < 5 ? 'LOW' : st < 15 ? 'MODERATE' : 'HIGH',
+        sevColor: st === 0 ? C.green : st < 5 ? C.blue : st < 15 ? C.orange : C.red,
+        detail: st === 0 ? 'No stress signals detected — session was relaxed.' : `${st} stress event(s) detected. ${st > 10 ? 'Elevated stress warrants immediate attention.' : 'Mild stress present; monitor ongoing.'}`,
+      },
+      {
+        category: 'Confusion Events',
+        events: co, rate: co / total * 100,
+        severity: co === 0 ? 'NONE' : co < 5 ? 'LOW' : co < 15 ? 'MODERATE' : 'HIGH',
+        sevColor: co === 0 ? C.green : co < 5 ? C.blue : co < 15 ? C.orange : C.red,
+        detail: co === 0 ? 'No confusion signals — content was well understood.' : `${co} confusion event(s) identified. Content review may be needed.`,
+      },
+      {
+        category: 'Multiple Persons',
+        events: mp, rate: mp / total * 100,
+        severity: mp === 0 ? 'NONE' : mp < 3 ? 'LOW' : 'HIGH',
+        sevColor: mp === 0 ? C.green : mp < 3 ? C.orange : C.red,
+        detail: mp === 0 ? 'Single student confirmed throughout session.' : `${mp} multi-person event(s) detected.`,
+      },
+    ];
+
+    // Detailed block for each category
+    rows.forEach((r, idx) => {
+      this._checkPage(28);
+      const bx = this.L, by = this.y, bw = this.CW, bh = 22;
+
+      // Card background
+      this.doc.setFillColor(...C.bgLight);
+      this.doc.rect(bx, by, bw, bh, 'F');
+
+      // Severity side bar
+      this.doc.setFillColor(...r.sevColor);
+      this.doc.rect(bx, by, 3, bh, 'F');
+
+      // Category title
+      this.doc.setFont('helvetica', 'bold');
+      this.doc.setFontSize(9.5);
+      this.doc.setTextColor(...C.navyMid);
+      this.doc.text(r.category, bx + 6, by + 7);
+
+      // Count / Rate / Severity
+      const stats = [`Events: ${r.events}`, `Rate: ${pct(r.rate)}`, `Severity: ${r.severity}`];
+      stats.forEach((s, si) => {
+        const sx = bx + 6 + si * 55;
+        this.doc.setFont('helvetica', si === 2 ? 'bold' : 'normal');
+        this.doc.setFontSize(8.5);
+        this.doc.setTextColor(si === 2 ? r.sevColor : C.slate);
+        this.doc.text(s, sx, by + 14);
+      });
+
+      // Detail text
+      this.doc.setFont('helvetica', 'normal');
+      this.doc.setFontSize(8);
+      this.doc.setTextColor(...C.muted);
+      const dlines = this.doc.splitTextToSize(r.detail, bw - 10);
+      this.doc.text(dlines, bx + 6, by + 20);
+
+      this.y += bh + 4;
+    });
+
+    this.y += 3;
   }
 
-  /**
-   * Get PDF as blob
-   */
-  getPdfBlob(doc) {
-    return doc.output('blob');
+  // ═══════════════════════════════════════════════════════════════════════════
+  // ENGAGEMENT TIMELINE  (line chart drawn with jsPDF primitives)
+  // ═══════════════════════════════════════════════════════════════════════════
+  _sectionEngagementTimeline(sessionData) {
+    const hist = (sessionData?.emotionHistory || []);
+    this._sectionTitle('Engagement Timeline');
+
+    if (hist.length < 2) {
+      this._checkPage(10);
+      this.doc.setFont('helvetica', 'normal');
+      this.doc.setFontSize(9);
+      this.doc.setTextColor(...C.muted);
+      this.doc.text('Insufficient timeline data (session too short).', this.L, this.y);
+      this.y += 10;
+      return;
+    }
+
+    this._checkPage(60);
+
+    // Chart dimensions
+    const cx = this.L + 12;
+    const cy = this.y;
+    const cw = this.CW - 14;
+    const ch = 45;
+
+    // Background
+    this.doc.setFillColor(245, 248, 255);
+    this.doc.rect(cx, cy, cw, ch, 'F');
+
+    // Y-axis grid lines + labels (0, 25, 50, 75, 100)
+    for (let g = 0; g <= 4; g++) {
+      const gy = cy + ch - (g / 4) * ch;
+      this.doc.setDrawColor(...C.gray);
+      this.doc.setLineWidth(0.2);
+      this.doc.line(cx, gy, cx + cw, gy);
+      this.doc.setFont('helvetica', 'normal');
+      this.doc.setFontSize(6);
+      this.doc.setTextColor(...C.muted);
+      this.doc.text(String(g * 25), cx - 1, gy + 1, { align: 'right' });
+    }
+
+    // Y-axis label
+    this.doc.setFont('helvetica', 'bold');
+    this.doc.setFontSize(6);
+    this.doc.setTextColor(...C.slate);
+    this.doc.text('SCORE', this.L, cy + ch / 2 + 2, { angle: 90, align: 'center' });
+
+    // Plot data
+    const pts = hist.map((h, i) => ({
+      px: cx + (i / (hist.length - 1)) * cw,
+      py: cy + ch - Math.max(0, Math.min(100, h.engagement || 0)) / 100 * ch,
+      label: h.time || '',
+    }));
+
+    // Shaded area (vertical comb)
+    this.doc.setDrawColor(219, 234, 254);
+    this.doc.setLineWidth(0.6);
+    pts.forEach(p => this.doc.line(p.px, p.py, p.px, cy + ch));
+
+    // Main line
+    this.doc.setDrawColor(...C.blue);
+    this.doc.setLineWidth(0.8);
+    for (let i = 1; i < pts.length; i++) {
+      this.doc.line(pts[i-1].px, pts[i-1].py, pts[i].px, pts[i].py);
+    }
+
+    // Dots
+    pts.forEach((p, i) => {
+      const isMax = p.py === Math.min(...pts.map(q => q.py));
+      const isMin = p.py === Math.max(...pts.map(q => q.py));
+      this.doc.setFillColor(...(isMax ? C.green : isMin ? C.red : C.blue));
+      this.doc.circle(p.px, p.py, isMax || isMin ? 1.2 : 0.7, 'F');
+    });
+
+    // X-axis time labels (show up to 8)
+    const step = Math.max(1, Math.floor(pts.length / 8));
+    this.doc.setFont('helvetica', 'normal');
+    this.doc.setFontSize(6);
+    this.doc.setTextColor(...C.muted);
+    pts.filter((_, i) => i % step === 0 || i === pts.length - 1).forEach(p => {
+      this.doc.text(p.label, p.px, cy + ch + 4, { align: 'center' });
+    });
+
+    // Chart border
+    this.doc.setDrawColor(...C.gray);
+    this.doc.setLineWidth(0.3);
+    this.doc.rect(cx, cy, cw, ch);
+
+    this.y += ch + 10;
+
+    // Timeline statistics
+    const vals  = hist.map(h => h.engagement || 0);
+    const avg   = vals.reduce((a, b) => a + b, 0) / vals.length;
+    const peak  = Math.max(...vals);
+    const low   = Math.min(...vals);
+    const peakT = hist[vals.indexOf(peak)]?.time || '-';
+    const lowT  = hist[vals.indexOf(low)]?.time  || '-';
+    const fHalf = vals.slice(0, Math.ceil(vals.length / 2));
+    const sHalf = vals.slice(Math.ceil(vals.length / 2));
+    const fAvg  = fHalf.reduce((a, b) => a + b, 0) / fHalf.length;
+    const sAvg  = sHalf.reduce((a, b) => a + b, 0) / sHalf.length;
+    const trend = sAvg > fAvg + 3 ? 'Rising' : sAvg < fAvg - 3 ? 'Declining' : 'Stable';
+    const tCol  = trend === 'Rising' ? C.green : trend === 'Declining' ? C.red : C.blue;
+
+    this._checkPage(20);
+    this._miniTableHeader(['METRIC', 'VALUE', 'TIMESTAMP', 'INTERPRETATION']);
+    const timelineRows = [
+      { cells: ['Average Engagement', score(avg),  '-',    avg >= 70 ? 'Strong session average' : avg >= 50 ? 'Moderate average' : 'Below target'],   colors: [null, C.blue,  null, null] },
+      { cells: ['Peak Engagement',    score(peak), peakT,  'Highest performance moment'],   colors: [null, C.green, null, null] },
+      { cells: ['Lowest Engagement',  score(low),  lowT,   low < 40 ? 'Attention lapse detected' : 'Minor dip, recovered'], colors: [null, C.red, null, null] },
+      { cells: ['Overall Trend',      trend,       '-',    trend === 'Rising' ? 'Student improving through session' : trend === 'Declining' ? 'Engagement faded over time' : 'Consistent throughout'], colors: [null, tCol, null, null] },
+    ];
+    timelineRows.forEach((r, i) => this._miniTableRow(r.cells, i, r.colors));
+    this.y += 5;
   }
 
-  /**
-   * Get PDF as data URL
-   */
-  getPdfDataUrl(doc) {
-    return doc.output('dataurlstring');
+  // ═══════════════════════════════════════════════════════════════════════════
+  // HEAD POSE & EYE TRACKING
+  // ═══════════════════════════════════════════════════════════════════════════
+  _sectionHeadPoseAndEye(sessionData) {
+    this._sectionTitle('Head Pose & Gaze Analysis');
+    const hp = sessionData?.headPoseDistribution || {};
+
+    const poses = [
+      { label: 'Looking Center (at screen)', value: hp.center || 0, color: C.green  },
+      { label: 'Looking Left',               value: hp.left   || 0, color: C.blue   },
+      { label: 'Looking Right',              value: hp.right  || 0, color: C.blue   },
+      { label: 'Looking Up',                 value: hp.up     || 0, color: C.orange },
+      { label: 'Looking Down',               value: hp.down   || 0, color: C.orange },
+    ];
+
+    this._checkPage(65);
+    this.doc.setFont('helvetica', 'bold');
+    this.doc.setFontSize(8.5);
+    this.doc.setTextColor(...C.navyMid);
+    this.doc.text('HEAD DIRECTION DISTRIBUTION', this.L, this.y);
+    this.y += 6;
+
+    poses.forEach((p) => {
+      this._checkPage(9);
+      const v = Math.min(100, Math.max(0, Number(p.value)));
+      this.doc.setFont('helvetica', 'normal');
+      this.doc.setFontSize(8.5);
+      this.doc.setTextColor(...C.text);
+      this.doc.text(p.label, this.L, this.y + 4.5);
+
+      this.doc.setFillColor(...C.gray);
+      this.doc.rect(this.L + 50, this.y, 100, 5, 'F');
+      if (v > 0.2) {
+        this.doc.setFillColor(...p.color);
+        this.doc.rect(this.L + 50, this.y, v, 5, 'F');
+      }
+      this.doc.setFont('helvetica', 'bold');
+      this.doc.setFontSize(8.5);
+      this.doc.setTextColor(...p.color);
+      this.doc.text(pct(v), this.L + 155, this.y + 4.5);
+      this.y += 9;
+    });
+
+    this.y += 3;
+
+    const centerPct = Number(hp.center || 0);
+    const narrative = `Head pose data shows the student was looking directly at the screen ${pct(centerPct)} of the session. ${centerPct >= 70 ? 'This strongly suggests consistent on-screen attention.' : centerPct >= 50 ? 'Moderate on-screen gaze with some off-screen activity.' : 'Significant off-screen head movement — possible distraction or discomfort.'} Combined with gaze tracking, this provides a comprehensive picture of physical attention orientation.`;
+    this._paragraph(narrative);
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // AI ASSESSMENT
+  // ═══════════════════════════════════════════════════════════════════════════
+  _sectionAssessment(sessionData, metrics) {
+    this._sectionTitle('AI-Generated Assessment');
+
+    const d      = sessionData || {};
+    const total  = Math.max(metrics?.totalDetectionFrames || 0, 1);
+    const eng    = d.engagementScore || 0;
+    const avgEng = d.averageEngagement || eng;
+    const focPct = ((metrics?.focusCount || 0) / total * 100);
+    const sl     = metrics?.sleepCount    || 0;
+    const st     = metrics?.stressCount   || 0;
+    const co     = metrics?.confusionCount || 0;
+    const dur    = d.duration || 0;
+    const mins   = Math.floor(dur / 60);
+    const secs   = dur % 60;
+    const ep     = d.emotionPercentages || {};
+    const domEmotion = Object.entries(ep).sort((a, b) => b[1] - a[1])[0]?.[0] || 'neutral';
+    const engDist = d.engagementDistribution || { high: 0, medium: 0, low: 0 };
+
+    const level   = eng >= 75 ? 'Excellent' : eng >= 55 ? 'Good' : eng >= 35 ? 'Fair' : 'Poor';
+    const lColor  = eng >= 75 ? C.green : eng >= 55 ? C.blue : eng >= 35 ? C.orange : C.red;
+
+    this._checkPage(15);
+    this.doc.setFillColor(...lColor);
+    this.doc.rect(this.L, this.y, 55, 10, 'F');
+    this.doc.setFont('helvetica', 'bold');
+    this.doc.setFontSize(10);
+    this.doc.setTextColor(...C.white);
+    this.doc.text(`ASSESSMENT: ${level.toUpperCase()}`, this.L + 27.5, this.y + 7, { align: 'center' });
+    this.y += 15;
+
+    const paras = [
+      `This ${mins}m ${secs}s monitoring session yielded an average engagement score of ${avgEng.toFixed(1)}/100 with a peak of ${eng.toFixed(1)}/100. The student spent ${pct(engDist.high)} of the session in the high-engagement zone (score ≥ 75), ${pct(engDist.medium)} in the moderate zone (40–74), and ${pct(engDist.low)} in the low-engagement zone (below 40).`,
+      `Focus analysis indicates a ${pct(focPct)} on-screen focus rate. The dominant emotional state was ${domEmotion} (${pct(Number(ep[domEmotion] || 0))} average). ${Number(ep.happy || 0) + Number(ep.neutral || 0) > 60 ? 'The session was emotionally constructive, with positive or neutral states dominating.' : 'The elevated presence of negative emotional states (sad, angry, fearful) may indicate underlying factors affecting performance.'}`,
+      sl > 0 || st > 0 || co > 0
+        ? `Behavioral flags: ${sl > 0 ? `${sl} drowsiness event(s)` : ''} ${st > 0 ? `${st} stress event(s)` : ''} ${co > 0 ? `${co} confusion event(s)` : ''}. ${sl > 5 || st > 5 ? 'These indicators suggest the student may need additional support.' : 'These were minor and should be monitored going forward.'}`
+        : 'No significant behavioral flags were detected. The student maintained steady composure throughout the session — a positive indicator of wellbeing and readiness to learn.',
+    ].filter(Boolean);
+
+    paras.forEach(p => this._paragraph(p));
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // RECOMMENDATIONS
+  // ═══════════════════════════════════════════════════════════════════════════
+  _sectionRecommendations(metrics, sessionData, eventLogger) {
+    this._sectionTitle('Recommendations & Action Items');
+
+    const total  = Math.max(metrics?.totalDetectionFrames || 0, 1);
+    const focPct = ((metrics?.focusCount || 0) / total * 100);
+    const sl     = metrics?.sleepCount    || 0;
+    const st     = metrics?.stressCount   || 0;
+    const co     = metrics?.confusionCount || 0;
+    const eng    = sessionData?.engagementScore || 0;
+    const ep     = sessionData?.emotionPercentages || {};
+
+    const recs = [];
+
+    // Engagement
+    if (eng >= 80) {
+      recs.push({ pri: 'LOW',    color: C.green,  text: 'Maintain the current teaching approach — the student is performing at a high level.' });
+    } else if (eng >= 55) {
+      recs.push({ pri: 'MEDIUM', color: C.orange, text: 'Introduce brief comprehension checks every 10–15 minutes to sustain engagement.' });
+    } else {
+      recs.push({ pri: 'HIGH',   color: C.red,    text: 'Shift to interactive or activity-based learning to boost engagement significantly.' });
+    }
+
+    // Focus
+    if (focPct < 50) {
+      recs.push({ pri: 'HIGH',   color: C.red,    text: `Focus rate of ${pct(focPct)} is below acceptable threshold. Consider reducing distractions in the learning environment.` });
+    } else if (focPct < 70) {
+      recs.push({ pri: 'MEDIUM', color: C.orange, text: 'Moderate focus detected. Structured activities with clear objectives may improve on-task behaviour.' });
+    }
+
+    // Sleep
+    if (sl > 5) {
+      recs.push({ pri: 'HIGH',   color: C.red,    text: `${sl} drowsiness events detected — schedule a break immediately and investigate potential fatigue factors.` });
+    } else if (sl > 0) {
+      recs.push({ pri: 'MEDIUM', color: C.orange, text: 'Mild drowsiness observed. Ensure adequate rest before future sessions.' });
+    }
+
+    // Stress
+    if (st > 5) {
+      recs.push({ pri: 'HIGH',   color: C.red,    text: `High stress load (${st} events). Conduct a one-on-one check-in with the student to identify stressors.` });
+    } else if (st > 0) {
+      recs.push({ pri: 'MEDIUM', color: C.orange, text: 'Low-level stress indicators present. Monitor in subsequent sessions.' });
+    }
+
+    // Confusion
+    if (co > 5) {
+      recs.push({ pri: 'HIGH',   color: C.red,    text: 'Repeated confusion signals suggest a content gap. Review last covered topic with the student before moving forward.' });
+    } else if (co > 0) {
+      recs.push({ pri: 'LOW',    color: C.green,  text: 'Minor confusion noted. A brief Q&A check at the start of the next session is advisable.' });
+    }
+
+    // Positive emotions
+    if (Number(ep.happy || 0) > 30) {
+      recs.push({ pri: 'LOW',    color: C.green,  text: `Elevated happy expression (${pct(ep.happy)}) indicates the student is enjoying the session. Replicate the teaching style in future sessions.` });
+    }
+
+    if (recs.length === 0) {
+      recs.push({ pri: 'LOW', color: C.green, text: 'All metrics within normal range — continue current approach.' });
+    }
+
+    // Sort by priority HIGH → MEDIUM → LOW
+    const priOrder = { HIGH: 0, MEDIUM: 1, LOW: 2 };
+    recs.sort((a, b) => priOrder[a.pri] - priOrder[b.pri]);
+
+    recs.forEach((r, i) => {
+      this._checkPage(14);
+      const ry = this.y;
+
+      // Priority badge
+      this.doc.setFillColor(...r.color);
+      this.doc.rect(this.L, ry, 18, 7, 'F');
+      this.doc.setFont('helvetica', 'bold');
+      this.doc.setFontSize(6.5);
+      this.doc.setTextColor(...C.white);
+      this.doc.text(r.pri, this.L + 9, ry + 5, { align: 'center' });
+
+      // Number
+      this.doc.setFont('helvetica', 'bold');
+      this.doc.setFontSize(9);
+      this.doc.setTextColor(...C.navyMid);
+      this.doc.text(`${i + 1}.`, this.L + 21, ry + 5.5);
+
+      // Text
+      this.doc.setFont('helvetica', 'normal');
+      this.doc.setFontSize(9.5);
+      this.doc.setTextColor(...C.text);
+      const lines = this.doc.splitTextToSize(r.text, this.CW - 30);
+      this.doc.text(lines, this.L + 28, ry + 5.5);
+
+      this.y += Math.max(lines.length * 5.2, 9) + 4;
+    });
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // STAMP FOOTER ON EVERY PAGE
+  // ═══════════════════════════════════════════════════════════════════════════
+  _stampFooters() {
+    const n = this.doc.internal.getNumberOfPages();
+    for (let p = 1; p <= n; p++) {
+      this.doc.setPage(p);
+      if (p === 1) continue; // cover page has its own footer
+
+      const fy = this.H - 9;
+      this.doc.setDrawColor(...C.gray);
+      this.doc.setLineWidth(0.3);
+      this.doc.line(this.L, fy - 2, this.W - this.L, fy - 2);
+
+      this.doc.setFont('helvetica', 'normal');
+      this.doc.setFontSize(7);
+      this.doc.setTextColor(...C.muted);
+      this.doc.text(`AI Smart Classroom Monitor  |  Report ${this._rid}  |  ${this._now.toLocaleDateString()}`, this.L, fy + 2);
+      this.doc.text(`Page ${p} of ${n}`, this.W - this.L, fy + 2, { align: 'right' });
+    }
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // HELPERS
+  // ═══════════════════════════════════════════════════════════════════════════
+  _pageHeader(title, subtitle) {
+    this.doc.setFillColor(...C.navy);
+    this.doc.rect(0, 0, this.W, 22, 'F');
+    this.doc.setFillColor(...C.blue);
+    this.doc.rect(0, 22, this.W, 1.2, 'F');
+
+    this.doc.setFont('helvetica', 'bold');
+    this.doc.setFontSize(13);
+    this.doc.setTextColor(...C.white);
+    this.doc.text(title.toUpperCase(), this.L, 13);
+
+    this.doc.setFont('helvetica', 'normal');
+    this.doc.setFontSize(7.5);
+    this.doc.setTextColor(...C.muted);
+    this.doc.text(subtitle, this.W - this.L, 13, { align: 'right' });
+
+    this.y = 30;
+  }
+
+  _sectionTitle(title) {
+    this._checkPage(16);
+    this.doc.setFillColor(...C.bgBlue);
+    this.doc.rect(this.L, this.y, this.CW, 9, 'F');
+    this.doc.setFillColor(...C.blue);
+    this.doc.rect(this.L, this.y, 3, 9, 'F');
+    this.doc.setFont('helvetica', 'bold');
+    this.doc.setFontSize(9.5);
+    this.doc.setTextColor(...C.navy);
+    this.doc.text(title.toUpperCase(), this.L + 6, this.y + 6.2);
+    this.y += 14;
+  }
+
+  _miniTableHeader(cols) {
+    this._checkPage(10);
+    const cw = this.CW / cols.length;
+    this.doc.setFillColor(...C.navy);
+    this.doc.rect(this.L, this.y, this.CW, 7, 'F');
+    this.doc.setFont('helvetica', 'bold');
+    this.doc.setFontSize(7);
+    this.doc.setTextColor(...C.white);
+    cols.forEach((h, i) => this.doc.text(h, this.L + 3 + i * cw, this.y + 5));
+    this.y += 7;
+  }
+
+  _miniTableRow(cells, idx, colors = []) {
+    this._checkPage(8);
+    const cw = this.CW / cells.length;
+    this.doc.setFillColor(...(idx % 2 === 0 ? C.bgLight : C.white));
+    this.doc.rect(this.L, this.y, this.CW, 7, 'F');
+    this.doc.setDrawColor(...C.gray);
+    this.doc.setLineWidth(0.2);
+    this.doc.line(this.L, this.y + 7, this.L + this.CW, this.y + 7);
+    cells.forEach((cell, i) => {
+      this.doc.setFont('helvetica', colors[i] ? 'bold' : 'normal');
+      this.doc.setFontSize(8.5);
+      this.doc.setTextColor(...(colors[i] || C.text));
+      this.doc.text(String(cell), this.L + 3 + i * cw, this.y + 5);
+    });
+    this.y += 7;
+  }
+
+  _paragraph(text) {
+    this._checkPage(18);
+    this.doc.setFont('helvetica', 'normal');
+    this.doc.setFontSize(9.5);
+    this.doc.setTextColor(...C.text);
+    const lines = this.doc.splitTextToSize(text, this.CW);
+    this.doc.text(lines, this.L, this.y);
+    this.y += lines.length * 5.2 + 5;
+  }
+
+  _checkPage(needed = 10) {
+    if (this.y + needed > this.H - 14) {
+      this.doc.addPage();
+      this.y = 14;
+    }
+  }
+
+  _buildSummaryText(sessionData, metrics) {
+    const d      = sessionData || {};
+    const total  = Math.max(metrics?.totalDetectionFrames || 0, 1);
+    const eng    = d.engagementScore || 0;
+    const avgEng = d.averageEngagement || eng;
+    const focPct = ((metrics?.focusCount || 0) / total * 100);
+    const dur    = d.duration || 0;
+    const mins   = Math.floor(dur / 60);
+    const secs   = dur % 60;
+    const sl     = metrics?.sleepCount    || 0;
+    const st     = metrics?.stressCount   || 0;
+
+    return `This monitoring session lasted ${mins} minutes and ${secs} seconds, analysing ${total.toLocaleString()} frames at the configured detection rate. The student achieved a peak engagement score of ${eng.toFixed(1)}/100 with a session average of ${avgEng.toFixed(1)}/100. On-screen focus was maintained for ${pct(focPct)} of the session. ${sl > 0 ? `Drowsiness was detected ${sl} time(s). ` : ''}${st > 0 ? `Stress indicators were flagged ${st} time(s). ` : ''}Refer to the detailed sections below for a full breakdown of all metrics, trends, and recommendations.`;
   }
 }

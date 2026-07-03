@@ -146,7 +146,7 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks: {
-          'ai-models': ['face-api.js', '@tensorflow/tfjs'],
+          'ai-models': ['face-api.js', '@tensorflow/tfjs', '@mediapipe/tasks-vision'],
           'react-vendor': ['react', 'react-dom'],
           'recharts': ['recharts'],
         },
@@ -174,6 +174,6 @@ export default defineConfig({
     port: 5173,
   },
   optimizeDeps: {
-    include: ['face-api.js', '@tensorflow/tfjs', 'react', 'react-dom', 'recharts'],
+    include: ['face-api.js', '@tensorflow/tfjs', '@mediapipe/tasks-vision', 'react', 'react-dom', 'recharts'],
   },
 })

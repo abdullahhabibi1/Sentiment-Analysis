@@ -25,6 +25,9 @@ data/
 *.mp3
 *.mp4
 
+# Downloaded voice emotion model cache (~600MB, fetched on first run)
+voice_models_cache/
+
 # OS / Editor settings
 .DS_Store
 .vscode/

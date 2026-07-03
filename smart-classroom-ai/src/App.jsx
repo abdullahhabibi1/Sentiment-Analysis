@@ -1,6 +1,27 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import * as faceapi from "face-api.js";
 import * as tf from "@tensorflow/tfjs";
+import { FaceLandmarker } from "@mediapipe/tasks-vision";
+import { MediaPipeFaceTracker } from "./services/MediaPipeFaceTracker.js";
+import { wrapFaceLandmarks, boundingBoxFromLandmarks } from "./services/landmarkAdapter.js";
+
+// MediaPipe's own DrawingUtils.drawConnectors calls beginPath()+stroke() once
+// PER LINE SEGMENT (the tesselation alone is ~800 segments) — hundreds of
+// expensive canvas calls per layer, per frame. Batching every segment into a
+// single path + one stroke() call is dramatically cheaper for the same visual.
+function drawMeshConnections(ctx, landmarks, connections, width, height, color, lineWidth) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = lineWidth;
+  ctx.beginPath();
+  for (let i = 0; i < connections.length; i++) {
+    const a = landmarks[connections[i].start];
+    const b = landmarks[connections[i].end];
+    if (!a || !b) continue;
+    ctx.moveTo(a.x * width, a.y * height);
+    ctx.lineTo(b.x * width, b.y * height);
+  }
+  ctx.stroke();
+}
 import {
   LineChart,
   Line,
@@ -42,13 +63,14 @@ function App() {
     console.warn('Electron hook error:', e);
   }
 
-  // FILE PERSISTENCE (Real-time saving to disk) - Always call hooks at top level
+  // FILE PERSISTENCE hook must be called unconditionally (Rules of Hooks)
+  // but we disable its save behaviour — session data is PDF-only.
   let persistence = null;
   try {
     // eslint-disable-next-line react-hooks/rules-of-hooks
-    persistence = useFilePersistence();
+    useFilePersistence();
   } catch (e) {
-    console.warn('FilePersistence hook error:', e);
+    // ignore
   }
 
   // SERVICES
@@ -62,6 +84,17 @@ function App() {
 
   // NEW REFS
   const animationFrameRef = useRef(null);
+  const metricsIntervalRef = useRef(null);
+  const detectionLoopRef = useRef(null);
+
+  // MEDIAPIPE FACE TRACKING (real-time mesh, decoupled from metrics tick)
+  const faceTrackerRef = useRef(null);
+  const latestFaceDataRef = useRef({ rawList: [], faceCount: 0 });
+  const meshSmoothBufferRef = useRef([]);
+  const cropCanvasRef = useRef(null);
+  // Accumulates smoothed expression values every metrics tick so the final
+  // report can show average emotion percentages over the whole session.
+  const emotionAccumulatorRef = useRef(null);
 
   const modelsLoadedRef = useRef(false);
 
@@ -260,18 +293,15 @@ function App() {
 
       const attemptLoad = async () => {
         try {
-          console.log(`Loading tiny face detector (attempt ${retryCount + 1})`);
-          await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
-          console.log('tinyFaceDetector loaded');
-          
-          console.log('Loading face landmarks');
-          await faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL);
-          console.log('faceLandmark68Net loaded');
-          
-          console.log('Loading face expressions');
+          console.log(`Loading face expression classifier (attempt ${retryCount + 1})`);
           await faceapi.nets.faceExpressionNet.loadFromUri(MODEL_URL);
-          console.log('faceExpressionNet LOADED - ALL MODELS READY');
-          
+          console.log('faceExpressionNet loaded');
+
+          console.log('Initializing MediaPipe FaceLandmarker (real-time mesh tracking)');
+          faceTrackerRef.current = new MediaPipeFaceTracker();
+          await faceTrackerRef.current.initialize();
+          console.log('MediaPipe FaceLandmarker LOADED - ALL MODELS READY');
+
           modelsLoadedRef.current = true;
           setModelsLoaded(true);
           return true;
@@ -467,10 +497,25 @@ function App() {
 
         }, 1000);
 
+      emotionAccumulatorRef.current = {
+        // emotion probabilities (summed, divide by ticks for average)
+        angry: 0, sad: 0, fearful: 0, surprised: 0, happy: 0, neutral: 0,
+        ticks: 0,
+        // head pose direction counts
+        headCenter: 0, headLeft: 0, headRight: 0, headUp: 0, headDown: 0,
+        // attention state counts
+        attFocused: 0, attDistracted: 0, attAway: 0,
+        // engagement tier counts
+        engHigh: 0, engMed: 0, engLow: 0,
+        // drowsiness ticks (EAR < 0.20)
+        drowsyTicks: 0,
+        // running sum of engagement for per-session average
+        engSum: 0,
+      };
+
       detectFaces();
 
       // Auto voice+face analysis every 15 seconds during monitoring
-      // Flask server records mic audio on its side when called
       voiceIntervalRef.current = setInterval(async () => {
         if (!cameraActiveRef.current) return;
         try {
@@ -520,6 +565,16 @@ function App() {
     cancelAnimationFrame(
       animationFrameRef.current
     );
+
+    if (detectionLoopRef.current) {
+      clearTimeout(detectionLoopRef.current);
+      detectionLoopRef.current = null;
+    }
+
+    if (metricsIntervalRef.current) {
+      clearInterval(metricsIntervalRef.current);
+      metricsIntervalRef.current = null;
+    }
 
     if (streamData) {
 
@@ -602,86 +657,129 @@ function App() {
   };
 
   // DETECT FACES
+  // Two decoupled loops:
+  //  - renderFrame runs every animation frame (no React state touched) and
+  //    draws the live MediaPipe face mesh, so it stays smooth/real-time
+  //    regardless of how often the heavier metrics tick below runs.
+  //  - runMetricsTick keeps the original 300ms cadence so emotion smoothing,
+  //    alert thresholds, and engagement-score tuning behave exactly as before.
   const detectFaces = useCallback(() => {
 
-    let lastDetectionTime = Date.now();
-    const detectionInterval = 300; // 300ms interval for real-time responsiveness
+    const metricsIntervalMs = 300; // unchanged cadence — keeps existing smoothing/alert tuning valid
     let lastCanvasWidth = 0;
     let lastCanvasHeight = 0;
 
-    const detect = async () => {
+    if (!cropCanvasRef.current) {
+      cropCanvasRef.current = document.createElement('canvas');
+    }
 
-      if (
-        !videoRef.current ||
-        !cameraActiveRef.current
-      ) {
-        return;
+    // Light smoothing — enough to remove single-frame jitter without visually
+    // trailing behind fast head movements. 0.15 means the mesh reaches 98% of
+    // the new position in ~3 frames (~50ms at 60fps) rather than the ~6 frames
+    // that 0.5 required.
+    const MESH_SMOOTHING = 0.15;
+    const smoothMeshForDisplay = (raw, faceIdx) => {
+      let buf = meshSmoothBufferRef.current[faceIdx];
+      if (!buf || buf.length !== raw.length) {
+        buf = raw.map(p => ({ x: p.x, y: p.y, z: p.z }));
+        meshSmoothBufferRef.current[faceIdx] = buf;
+        return buf;
       }
-
-      const now = Date.now();
-      const timeSinceLastDetection = now - lastDetectionTime;
-
-      if (timeSinceLastDetection < detectionInterval) {
-        animationFrameRef.current = requestAnimationFrame(detect);
-        return;
+      for (let i = 0; i < raw.length; i++) {
+        buf[i].x = buf[i].x * MESH_SMOOTHING + raw[i].x * (1 - MESH_SMOOTHING);
+        buf[i].y = buf[i].y * MESH_SMOOTHING + raw[i].y * (1 - MESH_SMOOTHING);
+        buf[i].z = buf[i].z * MESH_SMOOTHING + raw[i].z * (1 - MESH_SMOOTHING);
       }
+      return buf;
+    };
 
-      lastDetectionTime = now;
-      frameCounterRef.current++;
+    // Detection loop — each call sends one frame to the Worker, then waits for
+    // the result callback before scheduling the next frame. While the Worker is
+    // processing (potentially 30-100ms on CPU), the main thread is completely
+    // free: rAF draws at 60fps, React renders aren't delayed, the metrics tick
+    // fires on time. The chain is: send frame → worker detects → onResult →
+    // update ref → send next frame.
+    const runDetectionLoop = () => {
+      if (!cameraActiveRef.current) return;
+      const tracker = faceTrackerRef.current;
+      const video = videoRef.current;
+      if (tracker?.ready && video && !video.paused && video.videoWidth > 0) {
+        tracker.detectForVideo(video, performance.now(), (faceLandmarks) => {
+          if (!cameraActiveRef.current) return;
+          latestFaceDataRef.current = {
+            rawList: faceLandmarks,
+            faceCount: faceLandmarks.length,
+          };
+          // Chain next frame immediately after result arrives
+          detectionLoopRef.current = setTimeout(runDetectionLoop, 0);
+        });
+      } else {
+        // Tracker not ready yet — retry shortly
+        detectionLoopRef.current = setTimeout(runDetectionLoop, 100);
+      }
+    };
 
-      const detections =
-        await faceapi
-          .detectAllFaces(
-            videoRef.current,
-            new faceapi.TinyFaceDetectorOptions({
-              inputSize: 224,   // reduced from 416 — much faster on CPU
-              scoreThreshold: 0.5,
-            })
-          )
-          .withFaceLandmarks()
-          .withFaceExpressions();
+    // Render loop — only draws, never waits on the model.
+    const renderFrame = () => {
+      if (!videoRef.current || !cameraActiveRef.current) return;
 
+      const video = videoRef.current;
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
       const canvas = canvasRef.current;
-      const vw = videoRef.current.videoWidth;
-      const vh = videoRef.current.videoHeight;
 
-      // Only resize canvas when dimensions actually change (avoid GPU stall every frame)
-      if (vw !== lastCanvasWidth || vh !== lastCanvasHeight) {
-        canvas.width = vw;
-        canvas.height = vh;
-        lastCanvasWidth = vw;
-        lastCanvasHeight = vh;
-        faceapi.matchDimensions(canvas, { width: vw, height: vh });
-      }
+      if (canvas && vw > 0 && vh > 0) {
+        if (vw !== lastCanvasWidth || vh !== lastCanvasHeight) {
+          canvas.width = vw;
+          canvas.height = vh;
+          lastCanvasWidth = vw;
+          lastCanvasHeight = vh;
+        }
 
-      const displaySize = { width: vw, height: vh };
-      const resizedDetections = faceapi.resizeResults(detections, displaySize);
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return;
-
-      // High-quality rendering for HD canvas
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'high';
-
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-
-      // Draw bounding box + landmarks only (skip drawFaceExpressions — it is very slow)
-      if (resizedDetections.length > 0) {
-        try {
-          faceapi.draw.drawDetections(canvas, resizedDetections);
-          faceapi.draw.drawFaceLandmarks(canvas, resizedDetections);
-        } catch (error) {
-          // swallow canvas errors silently
+          const { rawList } = latestFaceDataRef.current;
+          try {
+            rawList.forEach((raw, faceIdx) => {
+              const mesh = smoothMeshForDisplay(raw, faceIdx);
+              drawMeshConnections(ctx, mesh, FaceLandmarker.FACE_LANDMARKS_TESSELATION, canvas.width, canvas.height, '#60a5fa40', 1);
+              drawMeshConnections(ctx, mesh, FaceLandmarker.FACE_LANDMARKS_FACE_OVAL, canvas.width, canvas.height, '#22c55e', 2);
+              drawMeshConnections(ctx, mesh, FaceLandmarker.FACE_LANDMARKS_LEFT_EYE, canvas.width, canvas.height, '#22c55e', 1.5);
+              drawMeshConnections(ctx, mesh, FaceLandmarker.FACE_LANDMARKS_RIGHT_EYE, canvas.width, canvas.height, '#22c55e', 1.5);
+              drawMeshConnections(ctx, mesh, FaceLandmarker.FACE_LANDMARKS_LEFT_EYEBROW, canvas.width, canvas.height, '#22c55e', 1.5);
+              drawMeshConnections(ctx, mesh, FaceLandmarker.FACE_LANDMARKS_RIGHT_EYEBROW, canvas.width, canvas.height, '#22c55e', 1.5);
+              drawMeshConnections(ctx, mesh, FaceLandmarker.FACE_LANDMARKS_LIPS, canvas.width, canvas.height, '#22c55e', 1.5);
+            });
+          } catch {}
         }
       }
 
+      animationFrameRef.current = requestAnimationFrame(renderFrame);
+    };
+
+    const runMetricsTick = async () => {
+
+      if (!videoRef.current || !cameraActiveRef.current) {
+        return;
+      }
+
+      const { rawList, faceCount } = latestFaceDataRef.current;
+      if (faceCount === 0) return;
+
+      frameCounterRef.current++;
+
+      const video = videoRef.current;
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
+      const displaySize = { width: vw, height: vh };
+
       // MULTIPLE PERSONS
-      if (detections.length > 1) {
+      if (faceCount > 1) {
 
         setPersonStatus(
-          `${detections.length} Persons`
+          `${faceCount} Persons`
         );
 
         setMultiplePersonCount(
@@ -689,7 +787,7 @@ function App() {
         );
 
         behaviorEventLoggerRef.current?.logMultiplePersons(
-          detections.length,
+          faceCount,
           0.95
         );
 
@@ -697,29 +795,44 @@ function App() {
 
       // SINGLE PERSON
       else if (
-        detections.length === 1
+        faceCount === 1
       ) {
 
         setPersonStatus(
           "Single Person"
         );
 
-        const detection =
-          detections[0];
+        const rawLandmarks =
+          rawList[0];
 
         const landmarks =
-          detection.landmarks;
+          wrapFaceLandmarks(rawLandmarks, vw, vh);
 
-        const expressions =
-          detection.expressions;
+        // EXPRESSION CLASSIFICATION — crop the face region using MediaPipe's
+        // own landmarks (no second detector run) and classify with face-api's
+        // expression net directly, decoupled from any face detection step.
+        let expressions = null;
+        try {
+          const box = boundingBoxFromLandmarks(rawLandmarks, vw, vh);
+          if (box.width > 0 && box.height > 0) {
+            const cropCanvas = cropCanvasRef.current;
+            cropCanvas.width = box.width;
+            cropCanvas.height = box.height;
+            const cropCtx = cropCanvas.getContext('2d');
+            cropCtx.drawImage(
+              video,
+              box.x, box.y, box.width, box.height,
+              0, 0, box.width, box.height
+            );
+            expressions = await faceapi.nets.faceExpressionNet.predictExpressions(cropCanvas);
+          }
+        } catch {
+          // swallow classifier errors silently — keep tracking running
+        }
 
         // SAFETY CHECK - Ensure expressions exist
         if (!expressions) {
           console.warn('⚠️ No expressions detected for face');
-          animationFrameRef.current =
-            requestAnimationFrame(
-              detect
-            );
           return;
         }
 
@@ -750,6 +863,18 @@ function App() {
         smooth.neutral =
           smooth.neutral * 0.8 +
           expressions.neutral * 0.2;
+
+        // Accumulate for end-of-session report percentages
+        const acc = emotionAccumulatorRef.current;
+        if (acc) {
+          acc.angry    += smooth.angry;
+          acc.sad      += smooth.sad;
+          acc.fearful  += smooth.fearful;
+          acc.surprised += smooth.surprised;
+          acc.happy    += smooth.happy;
+          acc.neutral  += smooth.neutral;
+          acc.ticks++;
+        }
 
         // UPDATE EMOTION STATE FOR REAL-TIME DISPLAY
         setEmotions({
@@ -931,6 +1056,28 @@ function App() {
           finalScore
         );
 
+        // Accumulate per-tick behavioural data for end-of-session report
+        const _racc = emotionAccumulatorRef.current;
+        if (_racc) {
+          const dir = headPoseData?.direction || 'Center';
+          if      (dir === 'Left')  _racc.headLeft++;
+          else if (dir === 'Right') _racc.headRight++;
+          else if (dir === 'Up')    _racc.headUp++;
+          else if (dir === 'Down')  _racc.headDown++;
+          else                      _racc.headCenter++;
+
+          if (!gazeTracking.onScreen)                         _racc.attAway++;
+          else if (focusAnalysis.state === 'focused')         _racc.attFocused++;
+          else                                                _racc.attDistracted++;
+
+          if (finalScore >= 75)      _racc.engHigh++;
+          else if (finalScore >= 40) _racc.engMed++;
+          else                       _racc.engLow++;
+
+          if (ear.smoothedEAR < 0.20) _racc.drowsyTicks++;
+          _racc.engSum += finalScore;
+        }
+
         // HISTORY
         setEmotionHistory(prev => [
 
@@ -1005,15 +1152,12 @@ function App() {
 
       }
 
-      animationFrameRef.current =
-        requestAnimationFrame(
-          detect
-        );
-
     };
 
     if (cameraActiveRef.current) {
-      detect();
+      runDetectionLoop();
+      animationFrameRef.current = requestAnimationFrame(renderFrame);
+      metricsIntervalRef.current = setInterval(runMetricsTick, metricsIntervalMs);
     }
 
   }, [elapsedTime, focusCount, sleepCount]);
@@ -1057,64 +1201,69 @@ function App() {
 
     try {
 
+      // Compute all session-average metrics from the accumulator
+      const _acc   = emotionAccumulatorRef.current || {};
+      const _ticks = Math.max(_acc.ticks || 0, 1);
+
+      const emotionPercentages = {
+        happy:     ((_acc.happy     || 0) / _ticks * 100),
+        neutral:   ((_acc.neutral   || 0) / _ticks * 100),
+        sad:       ((_acc.sad       || 0) / _ticks * 100),
+        angry:     ((_acc.angry     || 0) / _ticks * 100),
+        fearful:   ((_acc.fearful   || 0) / _ticks * 100),
+        surprised: ((_acc.surprised || 0) / _ticks * 100),
+      };
+
+      const headPoseDistribution = {
+        center: ((_acc.headCenter || 0) / _ticks * 100),
+        left:   ((_acc.headLeft   || 0) / _ticks * 100),
+        right:  ((_acc.headRight  || 0) / _ticks * 100),
+        up:     ((_acc.headUp     || 0) / _ticks * 100),
+        down:   ((_acc.headDown   || 0) / _ticks * 100),
+      };
+
+      const attentionDistribution = {
+        focused:    ((_acc.attFocused    || 0) / _ticks * 100),
+        distracted: ((_acc.attDistracted || 0) / _ticks * 100),
+        away:       ((_acc.attAway       || 0) / _ticks * 100),
+      };
+
+      const engagementDistribution = {
+        high:   ((_acc.engHigh || 0) / _ticks * 100),
+        medium: ((_acc.engMed  || 0) / _ticks * 100),
+        low:    ((_acc.engLow  || 0) / _ticks * 100),
+      };
+
+      const averageEngagement = (_acc.engSum || 0) / _ticks;
+      const drowsinessRate    = ((_acc.drowsyTicks || 0) / _ticks * 100);
+
       const reportData = {
-
         focusCount,
-
         sleepCount,
-
         stressCount,
-
         confusionCount,
-
         multiplePersonCount,
-
         engagementScore,
-
-        totalDetectionFrames:
-          frameCounterRef.current,
-
-        headPoseMetrics: {
-          centerPercentage: 50,
-          leftPercentage: 20,
-          rightPercentage: 20,
-          upPercentage: 5,
-          downPercentage: 5,
-        },
-
-        eyeTrackingMetrics: {
-          focusedPercentage: 70,
-          distractedPercentage: 20,
-          sleepingPercentage: 10,
-        },
-
-        standingDetected:
-          0,
-
-        leavingSeatDetected:
-          0,
-
-        alerts:
-          behaviorAlerts,
-
+        totalDetectionFrames: frameCounterRef.current,
+        alerts: behaviorAlerts,
       };
 
       const doc =
         reportGeneratorRef.current
           .generateComprehensiveReport(
-
             {
-              duration:
-                elapsedTime,
-
+              duration: elapsedTime,
               engagementScore,
-
-              emotionHistory:
-                emotionHistory,
+              averageEngagement,
+              emotionHistory,
+              emotionPercentages,
+              headPoseDistribution,
+              attentionDistribution,
+              engagementDistribution,
+              drowsinessRate,
+              sessionDate: new Date(),
             },
-
             reportData,
-
             behaviorEventLoggerRef.current
           );
 
@@ -1554,7 +1703,7 @@ function App() {
             />
 
             {/* DATA PERSISTENCE INFO */}
-            {persistence.isInitialized && (
+            {persistence?.isInitialized && (
               <div className="bg-gradient-to-r from-blue-50 to-cyan-50 border border-blue-200 rounded-2xl p-4">
                 <h2 className="text-lg font-bold text-blue-900 mb-3"> Saving</h2>
                 
